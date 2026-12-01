@@ -1,11 +1,18 @@
 import { NextResponse } from "next/server";
 import { ASSET_CATALOG } from "@/lib/asset-catalog";
 import { requestModelText } from "@/lib/command-model";
+import { checkRateLimit, clientIp } from "@/lib/rate-limiter";
+import { clientApiKey } from "@/lib/safe-endpoint";
 import { localCommand, validateCommand } from "@/lib/workbench-commands";
 import type { LiangYiPlanPackage } from "@/lib/types";
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
+  const ownKey = clientApiKey(body?.customConfig);
+  if (ownKey) {
+    const rl = checkRateLimit(clientIp(request), "own");
+    if (!rl.allowed) return NextResponse.json({ error: rl.reason }, { status: 429 });
+  }
   const pkg: LiangYiPlanPackage = body?.order;
   const text = typeof body?.text === "string" ? body.text.trim() : "";
   if (!text || text.length > 500 || !Array.isArray(pkg?.proposal?.directions) || !pkg.proposal.directions.length ||
@@ -17,7 +24,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, intent: { kind: "unsupported" } });
   }
   const local = localCommand(pkg, text);
-  if (body.customConfig?.apiKey) {
+  if (ownKey) {
     try {
       const content = await requestModelText(body.customConfig, [
         { role: "system", content: [

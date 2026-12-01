@@ -1,16 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkRateLimit } from "@/lib/rate-limiter";
+import { checkRateLimit, clientIp } from "@/lib/rate-limiter";
+import { clientApiKey, ClientEndpointError, parseClientEndpoint } from "@/lib/safe-endpoint";
 import {
-  ConversationInputTurn,
-  CustomLlmConfig,
+  type ConversationInputTurn,
+  type CustomLlmConfig,
   runLiangYiAgent,
 } from "@/lib/agent-engine";
-import { BusinessMode } from "@/lib/types";
+import type { BusinessMode } from "@/lib/types";
 import { describeReferenceImages } from "@/lib/vision";
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+    const customConfig = body?.customConfig as CustomLlmConfig | undefined;
+    const ownKey = clientApiKey(customConfig);
+    const rl = checkRateLimit(clientIp(req), ownKey ? "own" : "analyze");
+    if (!rl.allowed) {
+      return NextResponse.json({ error: rl.reason }, { status: 429 });
+    }
+    if (ownKey && customConfig?.baseUrl !== undefined) parseClientEndpoint(customConfig.baseUrl);
+
     const mode: BusinessMode = body.mode === "uniform" ? "uniform" : "bespoke";
     const rawConv = Array.isArray(body.conversation) ? body.conversation : [];
     const fallbackInput = String(body.customerInput || "").trim();
@@ -30,20 +39,6 @@ export async function POST(req: NextRequest) {
         { error: "请输入客户定制诉求或选择一个场景样例。" },
         { status: 400 }
       );
-    }
-
-    const customConfig = (body.customConfig || undefined) as CustomLlmConfig | undefined;
-    const isUsingUserOwnKey = Boolean(
-      customConfig?.apiKey && customConfig.apiKey.trim().length > 8
-    );
-
-    if (!isUsingUserOwnKey) {
-      const forwarded = req.headers.get("x-forwarded-for");
-      const ip = forwarded ? forwarded.split(",")[0].trim() : "local-ip";
-      const rl = checkRateLimit(ip, "analyze");
-      if (!rl.allowed) {
-        return NextResponse.json({ error: rl.reason }, { status: 429 });
-      }
     }
 
     // 参考图：配置了视觉模型就先识别成一段文字并入原话，否则只计数，由追问兜底。
@@ -67,7 +62,10 @@ export async function POST(req: NextRequest) {
       referenceNote,
     });
   } catch (error) {
-    const msg = error instanceof Error ? error.message : "衣语引擎服务异常";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    if (error instanceof ClientEndpointError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    console.error("衣语引擎服务异常", error);
+    return NextResponse.json({ error: "衣语引擎服务异常，请稍后重试。" }, { status: 500 });
   }
 }

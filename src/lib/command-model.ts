@@ -1,18 +1,12 @@
 import type { CustomLlmConfig } from "@/lib/agent-engine";
+import { clientApiKey, endpointPath, parseClientEndpoint } from "@/lib/safe-endpoint";
 
 // 接口错误只返回状态，不转发供应商的响应正文或含凭据的请求信息。
 export async function requestModelText(config: CustomLlmConfig | undefined, messages: { role: string; content: string }[], ping = false) {
-  const apiKey = config?.apiKey?.trim();
+  const apiKey = clientApiKey(config);
   const model = config?.model?.trim();
   if (!apiKey || !model) throw new Error("请填写模型和 API Key。");
-  let url: URL;
-  try { url = new URL(config?.baseUrl?.trim() || ""); }
-  catch { throw new Error("接口地址格式有误。"); }
-  if (url.username || url.password || url.search || url.hash || url.protocol !== "https:" &&
-    !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) {
-    throw new Error("请填写 HTTPS 接口地址，本机模型也可使用本地 HTTP 地址。");
-  }
-  url.pathname = url.pathname.replace(/\/+$/, "") + "/chat/completions";
+  const url = endpointPath(parseClientEndpoint(config?.baseUrl), "chat/completions");
   let res: Response;
   try {
     res = await fetch(url, { method: "POST", cache: "no-store", redirect: "error",

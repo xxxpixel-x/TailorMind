@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
-import { checkRateLimit } from "@/lib/rate-limiter";
+import { checkRateLimit, clientIp } from "@/lib/rate-limiter";
+import { clientApiKey, ClientEndpointError, endpointPath, parseClientEndpoint } from "@/lib/safe-endpoint";
 
 // 只允许读取 public 下的集团案例与母版参考图，作为生图的结构约束。
 async function loadBaseImage(raw: unknown): Promise<string | null> {
@@ -33,6 +34,7 @@ async function renderWithStyleService(params: { prompt: string; negativePrompt: 
   const res = await fetch(url, {
     method: "POST",
     cache: "no-store",
+    redirect: "error",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       prompt: params.prompt,
@@ -56,23 +58,16 @@ export async function POST(req: NextRequest) {
       | { baseUrl?: string; apiKey?: string; model?: string }
       | undefined;
 
+    const ownKey = clientApiKey(customImageConfig);
+    const rl = checkRateLimit(clientIp(req), ownKey ? "own" : "visualize");
+    if (!rl.allowed) {
+      return NextResponse.json({ ok: false, error: rl.reason, message: rl.reason }, { status: 429 });
+    }
     if (!prompt) {
       return NextResponse.json({ error: "缺少生图提示词" }, { status: 400 });
     }
-
-    const userHasOwnKey = Boolean(
-      customImageConfig?.apiKey && customImageConfig.apiKey.trim().length > 8
-    );
-
-    if (!userHasOwnKey) {
-      const forwarded = req.headers.get("x-forwarded-for");
-      const ip = forwarded ? forwarded.split(",")[0].trim() : "local-ip";
-      const rl = checkRateLimit(ip, "visualize");
-      if (!rl.allowed) {
-        return NextResponse.json({ error: rl.reason }, { status: 429 });
-      }
-    }
-
+    const clientBase = ownKey && customImageConfig?.baseUrl !== undefined
+      ? parseClientEndpoint(customImageConfig.baseUrl) : undefined;
     const baseImage = await loadBaseImage(body.baseImagePath);
 
     if (process.env.LIANGYI_STYLE_SERVICE_URL?.trim()) {
@@ -87,18 +82,9 @@ export async function POST(req: NextRequest) {
     }
 
     // 页面没填图像 Key 时回落到服务器配置，接口地址和模型也一并使用服务器的，与文本模型一致。
-    const apiKey = (
-      (userHasOwnKey && customImageConfig?.apiKey) || process.env.LIANGYI_IMAGE_API_KEY || ""
-    ).trim();
-    const baseUrl = (
-      (userHasOwnKey && customImageConfig?.baseUrl) ||
-      process.env.LIANGYI_IMAGE_BASE_URL ||
-      "https://api.siliconflow.cn/v1"
-    )
-      .trim()
-      .replace(/\/+$/, "");
+    const apiKey = ownKey || process.env.LIANGYI_IMAGE_API_KEY?.trim();
     const model = (
-      (userHasOwnKey && customImageConfig?.model) ||
+      (ownKey && customImageConfig?.model) ||
       process.env.LIANGYI_IMAGE_MODEL ||
       "Kwai-Kolors/Kolors"
     ).trim();
@@ -112,10 +98,13 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const base = clientBase ?? new URL(process.env.LIANGYI_IMAGE_BASE_URL?.trim() || "https://api.siliconflow.cn/v1");
+    const endpoint = endpointPath(base, "images/generations");
     const generate = (image: string | null) =>
-      fetch(`${baseUrl}/images/generations`, {
+      fetch(endpoint, {
         method: "POST",
         cache: "no-store",
+        redirect: "error",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
@@ -164,7 +153,10 @@ export async function POST(req: NextRequest) {
       modelUsed: model,
       constrained,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ClientEndpointError) {
+      return NextResponse.json({ ok: false, message: error.message }, { status: 400 });
+    }
     return NextResponse.json({ ok: false, message: "实时生图请求失败，请检查图像模型配置。" }, { status: 500 });
   }
 }

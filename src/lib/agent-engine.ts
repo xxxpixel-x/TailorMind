@@ -11,6 +11,7 @@ import {
   searchPatternsTool,
 } from "@/lib/kb-tools";
 import { validateDesignAgainstKG } from "@/lib/craft-kg-validator";
+import { clientApiKey, endpointPath, parseClientEndpoint } from "@/lib/safe-endpoint";
 import { buildPatternRoomTechPack } from "@/lib/tech-pack-builder";
 import { verifyRequirementCoverage } from "@/lib/verifier";
 import type {
@@ -1900,18 +1901,12 @@ export async function runLiangYiAgent(params: {
 }): Promise<AgentRunResponse> {
   const { mode, conversation, customConfig, referenceImageCount = 0 } = params;
 
-  const apiKey = (
-    customConfig?.apiKey || process.env.LIANGYI_LLM_API_KEY || process.env.DEEPSEEK_API_KEY || ""
-  ).trim();
-  const baseUrl = (
-    (customConfig?.apiKey?.trim() && customConfig.baseUrl) ||
-    process.env.LIANGYI_LLM_BASE_URL ||
-    "https://api.deepseek.com/v1"
-  )
-    .trim()
-    .replace(/\/+$/, "");
+  const ownKey = clientApiKey(customConfig);
+  const apiKey = ownKey || process.env.LIANGYI_LLM_API_KEY?.trim() || process.env.DEEPSEEK_API_KEY?.trim();
+  const clientBase = ownKey && customConfig?.baseUrl !== undefined
+    ? parseClientEndpoint(customConfig.baseUrl) : undefined;
   const model = (
-    customConfig?.model ||
+    (ownKey && customConfig?.model) ||
     process.env.LIANGYI_LLM_MODEL ||
     "deepseek-chat"
   ).trim();
@@ -1922,6 +1917,8 @@ export async function runLiangYiAgent(params: {
   }
 
   try {
+    const base = clientBase ?? new URL(process.env.LIANGYI_LLM_BASE_URL?.trim() || "https://api.deepseek.com/v1");
+    const endpoint = endpointPath(base, "chat/completions");
     const systemPrompt = `你是上海服装集团「衣语 TailorMind」海派定制 AI 企划助手。
 请严格遵守：
 1. 先调用工具检索体型/外搭规则库（search_body_rules）与版型/面料/工艺/案例库，再输出方案，严禁编造资产编号。
@@ -1946,9 +1943,10 @@ export async function runLiangYiAgent(params: {
     const collectedCases = new Map<string, HistoricalCaseAsset>();
 
     for (let round = 0; round < 3; round++) {
-      const res = await fetch(`${baseUrl}/chat/completions`, {
+      const res = await fetch(endpoint, {
         method: "POST",
         cache: "no-store",
+        redirect: "error",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
@@ -2087,9 +2085,10 @@ export async function runLiangYiAgent(params: {
 
     messages.push({ role: "user", content: synthesisPrompt });
     const tSyn = Date.now();
-    const resFinal = await fetch(`${baseUrl}/chat/completions`, {
+    const resFinal = await fetch(endpoint, {
       method: "POST",
       cache: "no-store",
+      redirect: "error",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
