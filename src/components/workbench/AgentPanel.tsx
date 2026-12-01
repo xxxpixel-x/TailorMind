@@ -4,6 +4,7 @@ import type { DirectionId, LiangYiPlanPackage } from "@/lib/types";
 import { currentDirection, pendingAsks, undoableCommandId, type AnswerQuestion, type FlowStep } from "@/lib/workbench-orders";
 import { ASSET_BY_ID } from "@/lib/asset-catalog";
 import { FABRIC_KB } from "@/data/kb-fabrics";
+import FollowUpOptions from "./FollowUpOptions";
 
 interface Props {
   pkg: LiangYiPlanPackage;
@@ -225,13 +226,7 @@ export default function AgentPanel({
                       <em>待追问</em>
                     </div>
                     <div className="t">{q.question}</div>
-                    <div className="opts">
-                      {q.quickAnswers?.map(a => (
-                        <button key={a} className="opt" disabled={busy} onClick={() => onAnswer(pkg, q, a)}>
-                          {a}
-                        </button>
-                      ))}
-                    </div>
+                    <FollowUpOptions question={q} busy={busy} onSelect={a => onAnswer(pkg, q, a)} />
                   </div>
                 ))}
                 {asks.reqs.map(r => (

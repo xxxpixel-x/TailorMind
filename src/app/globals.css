@@ -47,10 +47,6 @@ body {
   font-family: "Cormorant Garamond", "Noto Serif SC", Georgia, serif;
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
 /* 文字链接：悬停时下划线从左往右画出 */
 .link-draw {
   background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat;

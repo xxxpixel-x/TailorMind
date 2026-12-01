@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { ArrowRight, Check, Copy, X, ZoomIn } from "lucide-react";
 import { DesignDirectionOption, LiangYiPlanPackage } from "@/lib/types";
+import { compileDirectionPrompt } from "@/lib/engine/directions-builder";
 import type { ClientModelSettings } from "@/lib/model-settings";
 import { GarmentZoneId } from "@/components/modals/GarmentDetailInspectorModal";
 import { pendingAsks, reqStatus } from "@/lib/workbench-orders";
@@ -25,16 +26,6 @@ interface Props {
   onOpenFullVisualBoard: () => void;
   isLoading: boolean;
   changed?: { directionId?: DesignDirectionOption["id"]; badge?: string };
-}
-
-function compileDirectionPrompt(dir: DesignDirectionOption, pkg: LiangYiPlanPackage) {
-  const colorLabel = pkg.eightFields.color.includes("无特殊需求")
-    ? dir.swatches[0]?.label || "东方素雅深色"
-    : pkg.eightFields.color;
-  const cn = `${dir.title}设计效果图，挂拍或半身商业棚拍，暖米色宣纸背景。色彩严格为${colorLabel}，面料为${dir.fabricSuggestion}，结构卖点：${dir.bullets.join("，")}；${dir.commandEdits?.sleeveLength || ""}${pkg.eightFields.easeAllowance}。遵循海派克制审美，无大面积繁复刺绣与亮片，细节工整清晰。`;
-  const en = `Haipai Neo-Chinese bespoke garment "${dir.title}", studio fashion presentation on warm rice paper background, fabric: ${dir.fabricSuggestion}, restrained tailoring with clean lines, natural soft studio lighting, ultra detailed --ar 4:5 --v 6.1`;
-  const neg = "颜色跑偏, 大面积金花满绣, 廉价亮片, 紧身短袖, 泡泡袖, 卡通插画感";
-  return { cn, en, neg };
 }
 
 export default function Screen2Directions({

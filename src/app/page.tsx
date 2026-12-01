@@ -336,7 +336,7 @@ export default function LiangYiWorkbench() {
   }
   function appendInterview(text: string, question?: FollowUpQuestion, photos?: InterviewPhoto[]) {
     if (!runOrder) return;
-    const paragraph = question ? formatFollowUpAnswer(question.id, text) : text;
+    const paragraph = question ? formatFollowUpAnswer(question, text) : text;
     void analyze(runOrder.mode, [...runOrder.customerParagraphs, paragraph], runOrder, { action: question ? "回答追问" : "补录客户原话",
       input: { text, at: new Date().toISOString() }, photos });
   }
@@ -367,7 +367,7 @@ export default function LiangYiWorkbench() {
   }
 
   const answer: AnswerQuestion = (order, q, value) => {
-    const formatted = formatFollowUpAnswer(q.id, value);
+    const formatted = formatFollowUpAnswer(q, value);
     void analyze(order.mode, [...order.customerParagraphs, formatted], order, { action: "回答追问" }).then(() => {
       showToast(`已记录「${formatted}」· 需求单已更新`, view !== "order" ? { label: "查看订单", run: () => openOrder(order, 1) } : undefined);
     });

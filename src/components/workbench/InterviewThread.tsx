@@ -3,6 +3,7 @@ import { ArrowRight, Check, ChevronRight, Copy, RotateCcw } from "lucide-react";
 import { modeLabel, pendingAsks, type FlowStep } from "@/lib/workbench-orders";
 import type { BusinessMode, FollowUpQuestion, InterviewPhoto, InterviewTurn, LiangYiPlanPackage, ToolCallTraceStep } from "@/lib/types";
 import InterviewComposer from "./InterviewComposer";
+import FollowUpOptions from "./FollowUpOptions";
 
 export type InterviewInput = Pick<InterviewTurn, "text" | "at">;
 export interface InterviewSession {
@@ -108,8 +109,8 @@ export default function InterviewThread({ session, order, shown, running, busy, 
             {latest && complete && order && <>
               <div className="qcards">{asks?.questions.map(({ question: q, req }) =>
                 <article className="qcard" key={q.id}><div className="k">{req ? "追问 · 需求 Nº" + String(req.index).padStart(2, "0") : "面谈追问"}</div>
-                  <div className="qt" title={q.whyItMatters}>{q.question}</div><div className="opts">{q.quickAnswers?.map(a =>
-                    <button key={a} className="opt" disabled={busy} onClick={() => onAppend(a, q)}>{a}</button>)}</div></article>)}</div>
+                  <div className="qt" title={q.whyItMatters}>{q.question}</div>
+                  <FollowUpOptions question={q} busy={busy} onSelect={a => onAppend(a, q)} /></article>)}</div>
               <div className="mini">{keywords.map(k => <span className="chip" key={k}>{k}</span>)}
                 {!!asks?.count && <span className="chip w">{asks.count} 处待追问</span>}</div>
               <div className="actions"><button className="btn" onClick={() => onOpen(1)}>查看面谈记录<ArrowRight /></button>

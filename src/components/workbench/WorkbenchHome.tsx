@@ -3,6 +3,7 @@ import { ArrowRight, ArrowUp, ChevronRight, Mic, Plus } from "lucide-react";
 import type { FollowUpQuestion, LiangYiPlanPackage } from "@/lib/types";
 import { currentDirection, isOngoing, ledgerStatus, modeLabel, orderShortCode, orderStep, orderTitle, pendingAsks, questionSource,
   referenceCounts, STEPS, stepStatus, type AnswerQuestion, type FlowStep } from "@/lib/workbench-orders";
+import FollowUpOptions from "./FollowUpOptions";
 
 interface Props {
   orders: LiangYiPlanPackage[];
@@ -102,10 +103,10 @@ export default function WorkbenchHome({ orders, busy, onNew, onQuickStart, onLed
             <span className={`chip ${item.step === 2 ? "" : "w"}`}>{item.label}</span>
           </span>
         </div>
-        <div className="qq">{item.title}</div>
-        <div className="opts">{question?.quickAnswers?.length
-          ? question.quickAnswers.map(a => <button className="opt" key={a} disabled={busy} onClick={() => onAnswer(pkg, question, a)}>{a}</button>)
-          : <button className="opt opt-primary" onClick={() => onOrder(pkg, item.step)}>{item.step === 2 ? "去选方向" : item.step === 3 ? "查看设计单" : "查看面谈"}</button>}</div>
+        <div className="qq" title={question?.whyItMatters}>{item.title}</div>
+        {question?.quickAnswers?.length
+          ? <FollowUpOptions question={question} busy={busy} onSelect={a => onAnswer(pkg, question, a)} />
+          : <div className="opts"><button className="opt opt-primary" onClick={() => onOrder(pkg, item.step)}>{item.step === 2 ? "去选方向" : item.step === 3 ? "查看设计单" : "查看面谈"}</button></div>}
       </article>;
     })}</div>
     {!todos.length && <p className="empty panel">当前所有进行中订单均已确认，无待处理事项。</p>}

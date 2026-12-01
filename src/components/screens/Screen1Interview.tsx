@@ -5,6 +5,7 @@ import { ArrowRight, MessageSquareText, Pencil } from "lucide-react";
 import type { InterviewPhoto, LiangYiPlanPackage, RequirementItem, RequirementStatus } from "@/lib/types";
 import InterviewComposer from "@/components/workbench/InterviewComposer";
 import { PhotoGallery } from "@/components/workbench/InterviewPhotos";
+import { ASSET_BY_ID } from "@/lib/asset-catalog";
 import { dimensionEvidence, emotionEvidence } from "@/lib/workbench-evidence";
 import { pendingAsks, reqStatus } from "@/lib/workbench-orders";
 
@@ -141,7 +142,9 @@ export default function Screen1Interview({ pkg, draftInput, onDraftInputChange, 
             <span>{r.solutionAction}</span>
             <Pencil size={12} className="how-edit-ico" aria-hidden="true" />
           </button>}
-        <span className="ref">{r.ruleOrAssetId && <button onClick={() => onInspectAsset(r.ruleOrAssetId!)}>{r.ruleOrAssetId}</button>}
+        <span className="ref">{r.ruleOrAssetId && (ASSET_BY_ID.has(r.ruleOrAssetId)
+            ? <button onClick={() => onInspectAsset(r.ruleOrAssetId!)}>{r.ruleOrAssetId}</button>
+            : <span>{r.ruleOrAssetId}</span>)}
           {r.needsMasterApproval && " · 待制版师核准"}</span></div>
       <button className={`chip ${tone(st(r))}`} title="切换需求状态" onClick={() => onEditRequirement(r.id, { status: statusOrder[(statusOrder.indexOf(st(r)) + 1) % statusOrder.length] })}>{st(r)}</button>
     </div>)}

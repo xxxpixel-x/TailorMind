@@ -1,4 +1,4 @@
-import { pendingAsks, reqStatus } from "@/lib/workbench-asks";
+import { isFollowUpAnswerClause, pendingAsks, reqStatus } from "@/lib/workbench-asks";
 import type {
   ClauseCoverageItem,
   EightFieldTranslation,
@@ -44,9 +44,9 @@ const IRRELEVANT_CLAUSE_REGEXES: RegExp[] = [
   /^中午仪式$/,
 ];
 
-// 常见衔接修饰语或追问补充短句（自动归入已抽取的相关需求）
+// 常见口语衔接修饰短句（追问回填句统一由 workbench-asks.ts 的 isFollowUpAnswerClause 识别）
 const CONTINUATION_PHRASE_REGEX =
-  /^(?:想遮一下|遮一下|不要太紧绷|不能太紧绷|舒服一点|要显得人气质好|要显得优雅一些|显得人有气质一点|休闲显气质|显得穿搭有层次一些|兼顾正式感与松弛感|不要束缚感|整体低调一些|整体端庄一些|整体风格偏中式一点|整体风格优雅一些|整体宽松舒展一点|想要简约大气的新中式风格|正式一些|质感要好一些|整体有质感一些|偏商务风格|旗袍是(?:立领|无领)|旗袍领型还没定|袖长选(?:长袖|九分袖|七分袖)|老气更接近(?:颜色暗沉|花纹太满|款式宽大)|老上海味道体现在(?:盘扣点题|暗纹面料|细嵌条滚边)|参考图最喜欢(?:领型|颜色|面料|廓形))$/;
+  /^(?:想遮一下|遮一下|不要太紧绷|不能太紧绷|舒服一点|要显得人气质好|要显得优雅一些|显得人有气质一点|休闲显气质|显得穿搭有层次一些|兼顾正式感与松弛感|不要束缚感|整体低调一些|整体端庄一些|整体风格偏中式一点|整体风格优雅一些|整体宽松舒展一点|想要简约大气的新中式风格|正式一些|质感要好一些|整体有质感一些|偏商务风格)$/;
 
 function splitIntoClauses(rawText: string): string[] {
   return rawText
@@ -71,7 +71,8 @@ function shareKeyBigrams(a: string, b: string): boolean {
 
 function checkClauseCoverage(
   customerInput: string,
-  requirements: RequirementItem[]
+  requirements: RequirementItem[],
+  followUpQuestions: FollowUpQuestion[] = []
 ): ClauseCoverageItem[] {
   const clauses = splitIntoClauses(customerInput);
   const results: ClauseCoverageItem[] = [];
@@ -105,16 +106,19 @@ function checkClauseCoverage(
       continue;
     }
 
-    // 2. 若属于修饰衔接短句且与已抽取需求同属一类（如“想遮一下”修饰前面的“手臂也粗”）
-    if (CONTINUATION_PHRASE_REGEX.test(clause) && results.length > 0) {
+    // 2. 追问回答短句或口语衔接修饰短句（归入关联需求或整体定调）
+    const isFollowUpClause = isFollowUpAnswerClause(clause, followUpQuestions);
+    if ((isFollowUpClause || CONTINUATION_PHRASE_REGEX.test(clause)) && (results.length > 0 || isFollowUpClause)) {
       const prev = results[results.length - 1];
-      if (prev.status === "covered" && prev.matchedRequirementIds.length > 0) {
+      if (prev && prev.status === "covered" && prev.matchedRequirementIds.length > 0) {
         results.push({
           clauseIndex: i + 1,
           clauseText: clause,
           status: "covered",
           matchedRequirementIds: prev.matchedRequirementIds,
-          note: `作为补充修饰归入 ${prev.matchedRequirementIds.join("、")}`,
+          note: isFollowUpClause
+            ? `追问回复已归入 ${prev.matchedRequirementIds.join("、")}`
+            : `作为补充修饰归入 ${prev.matchedRequirementIds.join("、")}`,
         });
         continue;
       }
@@ -124,7 +128,7 @@ function checkClauseCoverage(
           clauseText: clause,
           status: "covered",
           matchedRequirementIds: [requirements[0].id],
-          note: `风格/体感补充，已归入整体定调`,
+          note: isFollowUpClause ? `追问回复，已归入整体定调` : `风格/体感补充，已归入整体定调`,
         });
         continue;
       }
@@ -169,7 +173,7 @@ export function verifyRequirementCoverage(params: {
     customerParagraphs: params.customerParagraphs ?? [] });
 
   // 第一步：查“有没有漏”（原话按标点切分，逐句检查覆盖）
-  const clauseCoverage = checkClauseCoverage(customerInput, requirements);
+  const clauseCoverage = checkClauseCoverage(customerInput, requirements, params.followUpQuestions ?? []);
   const unhandledClauseCount = clauseCoverage.filter((c) => c.status === "unhandled").length;
 
   const planCorpus = [

@@ -144,6 +144,10 @@ export interface FollowUpQuestion {
   isConflict?: boolean;
   impactRank: number; // 对方案的影响权重，越小越优先
   quickAnswers: string[];
+  // 协议级元数据：让追问自描述归属、回填格式与暂缓项，消除跨文件 ID 硬编码。
+  requirementId?: string;
+  answerTemplate?: string;
+  deferAnswers?: string[];
 }
 
 export interface VerificationCheckResult {
@@ -161,14 +165,6 @@ export interface VerificationCheckResult {
     severity: "pass" | "warning" | "fail";
     detail: string;
   }[];
-}
-
-export interface ChatTurnMessage {
-  id: string;
-  role: "advisor" | "agent";
-  content: string;
-  timestamp: string;
-  followUps?: FollowUpQuestion[];
 }
 
 // ==================== 3. 六维解构与情绪审美报告 ====================
@@ -189,7 +185,7 @@ export interface SixDimensionBreakdown {
   sceneFitness: DimensionItem;
 }
 
-export interface EmotionalAestheticReport {
+interface EmotionalAestheticReport {
   personaSummary: string;
   explicitNeeds: string[];
   implicitEmotions: string[];

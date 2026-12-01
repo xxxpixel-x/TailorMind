@@ -20,6 +20,15 @@ const { runLiangYiAgent } = await import(
 const { CASE_KB } = await import(
   pathToFileURL(path.join(rootDir, "src/data/kb-cases.ts")).href
 );
+const { formatFollowUpAnswer, pendingAsks, questionSource } = await import(
+  pathToFileURL(path.join(rootDir, "src/lib/workbench-asks.ts")).href
+);
+const { verifyRequirementCoverage } = await import(
+  pathToFileURL(path.join(rootDir, "src/lib/verifier.ts")).href
+);
+const { sanitizeLlmAssetId } = await import(
+  pathToFileURL(path.join(rootDir, "src/lib/engine/llm-runner.ts")).href
+);
 
 let failed = 0;
 
@@ -207,6 +216,56 @@ assert(r6d.requirements.some((x) => x.rawPhrase === "参考图：借鉴领型" &
 const r6e = await run6([s6, "参考图识别：中式立领，一字盘扣，酒红宋锦，H 型短外套"], 2);
 assert(!r6e.followUpQuestions.some((q) => q.id === "FQ-REF-PHOTO"), "视觉模型已识别时不再追问参考图");
 assert(r6e.verification.unhandledClauseCount === 0, "参考图识别结果不计入未处理短句");
+
+console.log("\n========================================");
+console.log("解耦契约验收 7：通用追问协议与 LLM 资产白名单");
+console.log("========================================");
+const customQuestion = {
+  id: "FQ-STYLE-RETRO",
+  question: "您说的复古，更像哪一种？",
+  whyItMatters: "将口语复古转译为具体廓形与工艺",
+  impactRank: 4,
+  quickAnswers: ["老上海那种", "说不上来，看三个方向再定"],
+  requirementId: "REQ-01",
+  answerTemplate: "复古更像{answer}",
+  deferAnswers: [],
+};
+const mockReq = {
+  id: "REQ-01",
+  index: 1,
+  rawPhrase: "复古一点",
+  sourceSpan: "复古一点",
+  category: "审美风格",
+  isHardRequirement: true,
+  priority: 2,
+  solutionAction: "待确认复古风格方向",
+  rationale: "风格词典",
+  status: "推断",
+  ownerRole: "设计师",
+};
+assert(questionSource(customQuestion, [mockReq])?.id === "REQ-01", "新追问通过 requirementId 直接绑定源需求，无需硬编码正则");
+const formattedCustom = formatFollowUpAnswer(customQuestion, "说不上来，看三个方向再定");
+assert(formattedCustom === "复古更像说不上来，看三个方向再定", "answerTemplate 通用格式化生效");
+const pendingAfterPick = pendingAsks({
+  customerParagraphs: ["想要复古一点", formattedCustom],
+  followUpQuestions: [customQuestion],
+  requirements: [mockReq],
+  proposal: r1.proposal,
+});
+assert(pendingAfterPick.count === 0, "deferAnswers: [] 时含「再定」的选项也能正常完结追问");
+const customVerify = verifyRequirementCoverage({
+  customerInput: `想要复古一点；${formattedCustom}`,
+  customerParagraphs: ["想要复古一点", formattedCustom],
+  followUpQuestions: [customQuestion],
+  requirements: [mockReq],
+  eightFields: r1.eightFields,
+  proposal: r1.proposal,
+  visualSlots: r1.visualSlots,
+});
+assert(customVerify.unhandledClauseCount === 0, "核对器自动放行任意新追问模板生成的回填句，无漏句误报");
+assert(sanitizeLlmAssetId("PAT-SF-02", ["版型母版"]) === "PAT-SF-02", "资产白名单放行合法母版 ID");
+assert(sanitizeLlmAssetId("PAT-FAKE-999", ["版型母版"]) === undefined, "资产白名单拦截大模型编造 ID");
+assert(sanitizeLlmAssetId("FAB-SF-01", ["版型母版"]) === undefined, "资产白名单拦截跨类别错用 ID");
 
 console.log("\n========================================");
 console.log(failed === 0 ? "ALL P0 ACCEPTANCE CHECKS PASSED!" : `FAILED COUNT: ${failed}`);
