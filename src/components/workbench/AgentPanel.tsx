@@ -379,7 +379,7 @@ export default function AgentPanel({
                         <button onClick={() => onRequirement(turn.requirementId!)}>查看需求</button>
                       )}
                       {turn.assetIds?.map(id => <button key={id} onClick={() => onInspect(id)}>查看 {id}</button>)}
-                      <span className="k">{turn.kind === "modify" ? "已记入台账" : turn.kind === "explain" ? "仅说明" : "未变更"}</span>
+                      <span className="k">{turn.kind === "modify" ? "已记入台账" : turn.kind === "explain" ? "仅说明" : turn.reply.startsWith("已拦截越权") ? "边界拦截 · 转人工" : "未变更"}</span>
                     </div>
                   </div>
                 </Fragment>

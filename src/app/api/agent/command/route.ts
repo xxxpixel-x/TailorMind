@@ -3,7 +3,7 @@ import { ASSET_CATALOG } from "@/lib/asset-catalog";
 import { requestModelText } from "@/lib/command-model";
 import { checkRateLimit, clientIp } from "@/lib/rate-limiter";
 import { clientApiKey } from "@/lib/safe-endpoint";
-import { localCommand, validateCommand } from "@/lib/workbench-commands";
+import { boundaryViolationReply, localCommand, validateCommand } from "@/lib/workbench-commands";
 import type { LiangYiPlanPackage } from "@/lib/types";
 
 export async function POST(request: Request) {
@@ -20,8 +20,9 @@ export async function POST(request: Request) {
       !Array.isArray(pkg.requirements) || !pkg.requirements.every(r => r && typeof r.id === "string")) {
     return NextResponse.json({ error: "请提供当前订单和 500 字以内的指令。" }, { status: 400 });
   }
-  if (/签(?:订)?合同|替.{0,4}签约|对外报价|下达排产|上报审核|收取定金/.test(text)) {
-    return NextResponse.json({ ok: true, intent: { kind: "unsupported" } });
+  const boundaryReply = boundaryViolationReply(text);
+  if (boundaryReply) {
+    return NextResponse.json({ ok: true, intent: { kind: "unsupported", reply: boundaryReply } });
   }
   const local = localCommand(pkg, text);
   if (ownKey) {

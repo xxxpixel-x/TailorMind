@@ -460,7 +460,7 @@ export interface CommandChange extends DirectionEdits {
 }
 export type CommandIntent = CommandChange
   | { kind: "explain"; directionId: DirectionId; assetIds: string[]; reply?: string }
-  | { kind: "unsupported" };
+  | { kind: "unsupported"; reply?: string };
 
 // 撤销只保存指令能触及的字段，不重复存储成衣图、工具轨迹和整段对话。
 export interface CommandSnapshot {

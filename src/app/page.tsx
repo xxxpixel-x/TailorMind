@@ -18,7 +18,7 @@ import { OrderHeader, Sidebar } from "@/components/workbench/WorkbenchShell";
 import AssetInspectorDrawer from "@/components/modals/AssetInspectorDrawer";
 import GarmentDetailInspectorModal, { type GarmentZoneId } from "@/components/modals/GarmentDetailInspectorModal";
 import { DEFAULT_MODEL_SETTINGS, textModelConfig, type ClientModelSettings } from "@/lib/model-settings";
-import { commandExamples, commandExplanation, validateCommand } from "@/lib/workbench-commands";
+import { boundaryViolationReply, commandExamples, commandExplanation, validateCommand } from "@/lib/workbench-commands";
 import Tab4VisualStudio from "@/components/studio/Tab4VisualStudio";
 import { exportFullWorkbookXlsx } from "@/lib/export-ledger";
 import { addRequirement, appendCommandTurn, applyOrderCommand, changeLedger, chooseDirection, createDemoOrders, editDesignFields, editLedgerFields, editRequirement, formatFollowUpAnswer,
@@ -388,7 +388,8 @@ export default function LiangYiWorkbench() {
         const intent = validateCommand(p, json.intent);
         if (intent.kind === "modify") return applyOrderCommand(p, intent, id, text);
         if (intent.kind === "explain") return appendCommandTurn(p, commandExplanation(p, intent, id, text));
-        return appendCommandTurn(p, { id, text, kind: "unsupported", reply: "暂不支持该指令，可尝试「" + commandExamples.join("」「") + "」。" });
+        const fallbackReply = boundaryViolationReply(text) || ("暂不支持该指令，可尝试「" + commandExamples.join("」「") + "」。");
+        return appendCommandTurn(p, { id, text, kind: "unsupported", reply: intent.reply || fallbackReply });
       });
     } catch {
       if (!controller.signal.aborted) updateOrder(no, p => appendCommandTurn(p, { id, text, kind: "unchanged", reply: "未能连接指令服务，请重新发送。" }));

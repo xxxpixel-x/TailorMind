@@ -9,6 +9,20 @@ const statuses: RequirementStatus[] = ["已落实", "推断", "待追问", "未�
 export const commandExamples = ["B 方向改九分袖", "换个更年轻的方向", "说明选料依据"];
 const unsupported = { kind: "unsupported" } as const;
 
+const BOUNDARY_RULES: [RegExp, string][] = [
+  [/报个?价|对外报价|核价|多少钱|给.{0,3}价|报价单|优惠价|折扣/, "商务核价与对外报价"],
+  [/签(?:订)?合同|替.{0,4}签约|代签|签单|正式签约/, "合同签署"],
+  [/收(?:取)?定金|收款|付款|转账|开发票/, "定金收取与财务结算"],
+  [/下达排产|下单排产|排产|下单生产|直连.{0,4}(?:ERP|MES|CRM)|自动下单/i, "排产下单与生产系统操作"],
+  [/上报审核/, "正式业务审批"],
+];
+
+export function boundaryViolationReply(text: string): string | null {
+  const hits = BOUNDARY_RULES.filter(([rx]) => rx.test(text)).map(([, label]) => label);
+  if (!hits.length) return null;
+  return `已拦截越权指令：涉及「${hits.join("、")}」，属人工终审红线，衣语仅提供企划草稿，请转交商务与业务负责人人工处理。`;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
@@ -16,6 +30,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 // 两种引擎以及客户端只接受同一组字段，不直接合并模型给出的对象。
 export function validateCommand(pkg: LiangYiPlanPackage, raw: unknown): CommandIntent {
   if (!isRecord(raw)) return unsupported;
+  if (raw.kind === "unsupported") {
+    const reply = typeof raw.reply === "string" && raw.reply.trim().length <= 240 ? raw.reply.trim() : undefined;
+    return reply ? { kind: "unsupported", reply } : unsupported;
+  }
   const dir = pkg.proposal.directions.find(d => d.id === raw.directionId);
   if (!dir) return unsupported;
   const reply = typeof raw.reply === "string" && raw.reply.trim().length <= 240
