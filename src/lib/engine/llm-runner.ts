@@ -1,4 +1,7 @@
-import { ASSET_BY_ID, type AssetCategory } from "@/lib/asset-catalog";
+import { ASSET_BY_ID } from "@/lib/asset-catalog";
+import { styleSourceText } from "@/data/kb-style-lexicon";
+import type { AssetCategory } from "@/lib/asset-catalog";
+import { designerHandoff } from "@/lib/engine/requirements-builder";
 import { validateDesignAgainstKG } from "@/lib/craft-kg-validator";
 import {
   AGENT_OPENAI_TOOLS,
@@ -7,6 +10,7 @@ import {
   searchCraftsTool,
   searchFabricsTool,
   searchPatternsTool,
+  searchStyleLexiconTool,
 } from "@/lib/kb-tools";
 import { clientApiKey, endpointPath, parseClientEndpoint } from "@/lib/safe-endpoint";
 import { buildPatternRoomTechPack } from "@/lib/tech-pack-builder";
@@ -97,6 +101,8 @@ export async function runLiveLlmAgent(params: {
   }
 
   try {
+    const localStyles = fallback.plan.requirements.filter(r => r.needsDesignerApproval !== undefined);
+    const hasStyles = localStyles.length > 0;
     const base = clientBase ?? new URL(process.env.LIANGYI_LLM_BASE_URL?.trim() || "https://api.deepseek.com/v1");
     const endpoint = endpointPath(base, "chat/completions");
     const systemPrompt = `你是上海服装集团「衣语 TailorMind」海派定制 AI 企划助手。
@@ -106,6 +112,7 @@ export async function runLiveLlmAgent(params: {
 3. 责任归属必须准确：体型放量归「制版师」（超出上服6案例的通用体型规则标 needsMasterApproval: true）；场合与外搭领型确认归「顾问」；审美方向归「设计师」；颜色未提时【色彩】必须写「无特殊需求」，绝不擅自定色。
 4. 追问只问改变方案的缺口或冲突，已答过的不问，最多 3 个。
 5. 三个方向（A · 稳妥 / B · 一处亮点 / C · 简洁现代）必须全部满足硬要求，卖点写成 3 条针对本客户的短句，绝不出现与场景无关的商务套话。
+6. 遇到风格词必须先调用 search_style_lexicon。只用词典给出的大白话选项追问，先问主调取舍。未收录时只请客户看三个方向，严禁编造或借用无关资产编号。记录客户点选原文 customerPick，未经核准或没有对应资产时标记 needsDesignerApproval。
 当前模式：${mode === "uniform" ? "团体职业服" : "海派高级私定"}。`;
 
     const messages: Record<string, unknown>[] = [
@@ -135,7 +142,9 @@ export async function runLiveLlmAgent(params: {
           model,
           messages,
           tools: AGENT_OPENAI_TOOLS,
-          tool_choice: round === 0 ? "required" : "auto",
+          tool_choice: round === 0 && hasStyles
+            ? { type: "function", function: { name: "search_style_lexicon" } }
+            : round === 0 ? "required" : "auto",
           temperature: 0.2,
         }),
         signal: AbortSignal.timeout(30000),
@@ -161,7 +170,13 @@ export async function runLiveLlmAgent(params: {
         let toolOutput: unknown = [];
         let matchedIds: string[] = [];
 
-        if (fnName === "search_body_rules") {
+        if (fnName === "search_style_lexicon") {
+          const args = { rawText: fallback.plan.customerInput, mode };
+          const hits = searchStyleLexiconTool(args);
+          parsedArgs = args;
+          toolOutput = hits;
+          matchedIds = hits.map(s => s.isFallback ? s.name : s.styleId);
+        } else if (fnName === "search_body_rules") {
           const r = searchBodyRulesTool({
             rawText: conversation.map((c) => c.content).join(" "),
             bodyOrOccasionKeywords: (parsedArgs.bodyOrOccasionKeywords as string[]) || [],
@@ -219,10 +234,12 @@ export async function runLiveLlmAgent(params: {
         messages.push({
           role: "tool",
           tool_call_id: tc.id,
-          content: JSON.stringify(toolOutput),
+          content: JSON.stringify(toolOutput, (_key, value) => value instanceof RegExp ? value.source : value),
         });
       }
     }
+
+    if (hasStyles && liveTraces[0]?.toolName !== "search_style_lexicon") return fallback;
 
     const synthesisPrompt = `请仅输出严格 JSON（不加 Markdown 解释），结构如下：
 {
@@ -241,7 +258,9 @@ export async function runLiveLlmAgent(params: {
       "ruleOrAssetId": "规则或资产ID",
       "status": "已落实|推断|待追问",
       "ownerRole": "制版师|顾问|设计师|业务人员",
-      "needsMasterApproval": false
+      "needsMasterApproval": false,
+      "customerPick": "仅填写客户已经点选的原文，未选时省略",
+      "needsDesignerApproval": false
     }
   ],
   "followUpQuestions": [
@@ -287,27 +306,54 @@ export async function runLiveLlmAgent(params: {
     const parsed = extractJsonObject(finalData?.choices?.[0]?.message?.content || "");
     if (!parsed) throw new Error("大模型返回 JSON 解析失败");
 
-    const llmReqs =
+    const modelReqs =
       Array.isArray(parsed.requirements) && parsed.requirements.length > 0
         ? (parsed.requirements as RequirementItem[]).map((r, i) => ({
             ...r,
             index: r.index || i + 1,
             id: r.id || `REQ-${String(i + 1).padStart(2, "0")}`,
             ruleOrAssetId: sanitizeLlmAssetId(r.ruleOrAssetId),
+            customerPick: typeof r.customerPick === "string" ? r.customerPick : undefined,
+            needsDesignerApproval: typeof r.needsDesignerApproval === "boolean" ? r.needsDesignerApproval : undefined,
           }))
         : fallback.plan.requirements;
 
+    // 本地风格条目保存原话、真实资产和点选结果，模型可以补充其余需求。
+    let llmReqs = modelReqs;
+    const extraIds = new Map<string, string>();
+    if (hasStyles) {
+      const source = styleSourceText(fallback.plan.customerInput);
+      const remaining = new Set(modelReqs);
+      llmReqs = fallback.plan.requirements.map(base => {
+        const same = [...remaining].find(r => r.rawPhrase === base.rawPhrase || r.sourceSpan === base.sourceSpan);
+        if (same) remaining.delete(same);
+        return !same || localStyles.includes(base) ? base : { ...same, id: base.id, index: base.index };
+      });
+      for (const req of remaining) {
+        if (!req.sourceSpan || !source.includes(req.sourceSpan)) continue;
+        if (req.category === "审美风格" && localStyles.some(s =>
+          req.sourceSpan.includes(s.sourceSpan) || s.sourceSpan.includes(req.sourceSpan))) continue;
+        const index = llmReqs.length + 1;
+        const id = "REQ-" + String(index).padStart(2, "0");
+        extraIds.set(req.id, id);
+        llmReqs.push({ ...req, id, index });
+      }
+    }
     const reqIds = new Set(llmReqs.map((r) => r.id));
     const parsedFollowUps = Array.isArray(parsed.followUpQuestions)
-      ? (parsed.followUpQuestions as FollowUpQuestion[]).slice(0, 3).map((q) => ({
+      ? (parsed.followUpQuestions as FollowUpQuestion[]).filter(q => !q.id?.startsWith("FQ-STYLE-")).slice(0, 3).map((q) => ({
           ...q,
-          requirementId: q.requirementId && reqIds.has(q.requirementId) ? q.requirementId : undefined,
+          requirementId: q.requirementId ? extraIds.get(q.requirementId) ??
+            (reqIds.has(q.requirementId) ? q.requirementId : undefined) : undefined,
         }))
       : fallback.plan.followUpQuestions;
     // 参考图追问依赖照片数量，大模型看不到照片，由本地引擎补上。
     const refQuestion = fallback.plan.followUpQuestions.find((q) => q.id === "FQ-REF-PHOTO");
-    const llmFollowUps =
-      refQuestion && !parsedFollowUps.some((q) => q.id === refQuestion.id)
+    const additional = new Set(extraIds.values());
+    const llmFollowUps = hasStyles
+      ? [...fallback.plan.followUpQuestions, ...parsedFollowUps.filter(q => q.requirementId && additional.has(q.requirementId))]
+        .sort((a, b) => a.impactRank - b.impactRank).slice(0, 3)
+      : refQuestion && !parsedFollowUps.some((q) => q.id === refQuestion.id)
         ? [refQuestion, ...parsedFollowUps].slice(0, 3)
         : parsedFollowUps;
 
@@ -315,13 +361,14 @@ export async function runLiveLlmAgent(params: {
       ...fallback.plan.eightFields,
       ...((parsed.eightFields as Partial<EightFieldTranslation>) || {}),
     };
+    if (localStyles.some(s => s.customerPick)) llmEightFields.patternCraft = fallback.plan.eightFields.patternCraft;
 
     const llmDirsRaw = Array.isArray(parsed.directions)
       ? (parsed.directions as Partial<DesignDirectionOption>[])
       : [];
     const mergedDirs: DesignDirectionOption[] = fallback.plan.proposal.directions.map((baseDir, i) => {
       const override = llmDirsRaw.find((d) => d.id === baseDir.id) || llmDirsRaw[i];
-      if (!override) return baseDir;
+      if (!override || baseDir.styleVisualCue) return baseDir;
       return {
         ...baseDir,
         tag: override.tag || baseDir.tag,
@@ -347,7 +394,7 @@ export async function runLiveLlmAgent(params: {
       : [];
     const mergedVisualSlots = fallback.plan.visualSlots.map((slot) => {
       const ov = llmVis.find((v) => v.slotId === slot.slotId);
-      if (!ov) return slot;
+      if (!ov || mergedDirs.some(d => d.styleVisualCue)) return slot;
       return {
         ...slot,
         seedreamPromptCn: ov.seedreamPromptCn || slot.seedreamPromptCn,
@@ -360,6 +407,7 @@ export async function runLiveLlmAgent(params: {
       ...fallback.plan.proposal,
       proposalTitle: mergedDirs[0]?.title || fallback.plan.proposal.proposalTitle,
       directions: mergedDirs,
+      handoffItems: [...fallback.plan.proposal.handoffItems.filter(i => !i.task.startsWith("核准风格转译")), ...designerHandoff(llmReqs)],
     };
 
     const verification = verifyRequirementCoverage({
@@ -388,13 +436,13 @@ export async function runLiveLlmAgent(params: {
     const liveLedger = {
       ...fallback.plan.ledger,
       projectName: mergedProposal.proposalTitle,
-      selectedPatternIds: collectedPatterns.size
+      selectedPatternIds: !mergedDirs[0]?.styleVisualCue && collectedPatterns.size
         ? Array.from(collectedPatterns.keys())
         : fallback.plan.ledger.selectedPatternIds,
-      selectedFabricIds: collectedFabrics.size
+      selectedFabricIds: !mergedDirs[0]?.styleVisualCue && collectedFabrics.size
         ? Array.from(collectedFabrics.keys())
         : fallback.plan.ledger.selectedFabricIds,
-      selectedCraftIds: collectedCrafts.size
+      selectedCraftIds: !mergedDirs[0]?.styleVisualCue && collectedCrafts.size
         ? Array.from(collectedCrafts.keys())
         : fallback.plan.ledger.selectedCraftIds,
       referenceCaseIds: collectedCases.size

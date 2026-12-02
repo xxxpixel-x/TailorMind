@@ -25,6 +25,7 @@ import { addRequirement, appendCommandTurn, applyOrderCommand, changeLedger, cho
   importArchivedOrders, mergeAnalysis, orderShortCode, orderTitle, recordSheet, reportOrder, restorePlanVersion, syncDemoVisuals, undoOrderCommand,
   type AnswerQuestion, type FlowStep, type WorkbenchView } from "@/lib/workbench-orders";
 import { ASSET_BY_ID } from "@/lib/asset-catalog";
+import { STYLE_EXPLORE_OPTION } from "@/data/kb-style-lexicon";
 import { assetConflicts } from "@/lib/workbench-evidence";
 import type { BusinessLedger, BusinessMode, DesignDirectionOption, FollowUpQuestion, InterviewPhoto, InterviewTurn, LiangYiPlanPackage } from "@/lib/types";
 import { groupClients, type ClientProfile } from "@/lib/workbench-clients";
@@ -368,8 +369,16 @@ export default function LiangYiWorkbench() {
 
   const answer: AnswerQuestion = (order, q, value) => {
     const formatted = formatFollowUpAnswer(q, value);
+    const goDirections = value === STYLE_EXPLORE_OPTION;
     void analyze(order.mode, [...order.customerParagraphs, formatted], order, { action: "回答追问" }).then(() => {
-      showToast(`已记录「${formatted}」· 需求单已更新`, view !== "order" ? { label: "查看订单", run: () => openOrder(order, 1) } : undefined);
+      showToast(
+        goDirections ? "已按三种浓度生成三个方向，可看图挑选" : `已记录「${formatted}」· 需求单已更新`,
+        goDirections
+          ? { label: "去选方向", run: () => openOrder(order, 2) }
+          : view !== "order"
+          ? { label: "查看订单", run: () => openOrder(order, 1) }
+          : undefined
+      );
     });
   };
   const report = (order: LiangYiPlanPackage) => {

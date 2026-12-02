@@ -4,7 +4,10 @@ import type { DirectionId, LiangYiPlanPackage } from "@/lib/types";
 import { currentDirection, pendingAsks, undoableCommandId, type AnswerQuestion, type FlowStep } from "@/lib/workbench-orders";
 import { ASSET_BY_ID } from "@/lib/asset-catalog";
 import { FABRIC_KB } from "@/data/kb-fabrics";
+import { STYLE_LEXICON } from "@/data/kb-style-lexicon";
 import FollowUpOptions from "./FollowUpOptions";
+
+const STYLE_BY_ID = new Set(STYLE_LEXICON.map(s => s.id));
 
 interface Props {
   pkg: LiangYiPlanPackage;
@@ -259,14 +262,14 @@ export default function AgentPanel({
                     {t.durationMs != null && <em>{t.durationMs} ms</em>}
                   </div>
                   <div className="r">
-                    {t.resultSummary.split(/((?:RULE|PAT|FAB|CRF|CASE|SHP)-[A-Z0-9-]+)/g).map((part, i) =>
-                      t.matchedAssetIds.includes(part) && ASSET_BY_ID.has(part)
+                    {t.resultSummary.split(/((?:RULE|PAT|FAB|CRF|CASE|SHP|STY)-[A-Z0-9-]+)/g).map((part, i) =>
+                      t.matchedAssetIds.includes(part) && (ASSET_BY_ID.has(part) || STYLE_BY_ID.has(part))
                         ? <button key={i} className="trace-id" onClick={() => onInspect(part)}>{part}</button>
                         : part
                     )}
                     <span className="trace-ids">
                       {t.matchedAssetIds.filter(id => !t.resultSummary.includes(id)).map(id =>
-                        ASSET_BY_ID.has(id)
+                        ASSET_BY_ID.has(id) || STYLE_BY_ID.has(id)
                           ? <button key={id} onClick={() => onInspect(id)}>{id}</button>
                           : <span key={id}>{id}</span>
                       )}

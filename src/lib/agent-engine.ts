@@ -1,13 +1,10 @@
 import { validateDesignAgainstKG } from "@/lib/craft-kg-validator";
+import { withoutStyleAnswers } from "@/data/kb-style-lexicon";
 import { buildDirections, buildVisualSlots } from "@/lib/engine/directions-builder";
 import { buildTargetedFollowUps } from "@/lib/engine/followups-builder";
 import { detectColors, parseIntentContext } from "@/lib/engine/intent-parser";
-import {
-  runLiveLlmAgent,
-  type AgentRunResponse,
-  type ConversationInputTurn,
-  type CustomLlmConfig,
-} from "@/lib/engine/llm-runner";
+import { runLiveLlmAgent } from "@/lib/engine/llm-runner";
+import type { AgentRunResponse, ConversationInputTurn, CustomLlmConfig } from "@/lib/engine/llm-runner";
 import {
   buildEightFields,
   buildHandoffItems,
@@ -54,14 +51,15 @@ export function runLocalRuleEngine(params: {
   const fullText = advisorParagraphs.join("；");
 
   const ctx = parseIntentContext(fullText, mode, referenceImageCount);
-  const colors = detectColors(fullText);
+  const designText = withoutStyleAnswers(fullText);
+  const colors = detectColors(designText);
   const bodyRules = searchBodyRulesTool({
-    rawText: fullText,
+    rawText: designText,
     bodyOrOccasionKeywords: [],
   });
 
   const { patterns, crafts, primaryPattern, primaryFabric, altFabric, refCase } =
-    selectMatchedAssets({ mode, fullText, ctx, bodyRules });
+    selectMatchedAssets({ mode, fullText: designText, ctx, bodyRules });
 
   const requirements = buildRequirements({
     mode,
@@ -69,7 +67,6 @@ export function runLocalRuleEngine(params: {
     ctx,
     colors,
     bodyRules,
-    primaryPattern,
     primaryFabric,
   });
 
@@ -99,6 +96,7 @@ export function runLocalRuleEngine(params: {
     primaryFabric,
     altFabric,
     bodyRules,
+    eightFields,
   });
 
   const lockedHardBadges = buildLockedHardBadges({
@@ -109,7 +107,7 @@ export function runLocalRuleEngine(params: {
     bodyRules,
   });
 
-  const handoffItems = buildHandoffItems({ mode, bodyRules });
+  const handoffItems = buildHandoffItems({ mode, bodyRules, requirements });
 
   const visualSlots = buildVisualSlots({
     mode,
@@ -279,9 +277,11 @@ export function runLocalRuleEngine(params: {
     headcountOrQty: mode === "uniform" ? `${ctx.headcount} 套` : "1 套",
     currentStage: 1,
     demandSummary: fullText.slice(0, 140),
-    selectedPatternIds: patterns.map((p) => p.id),
-    selectedFabricIds: [primaryFabric.id],
-    selectedCraftIds: crafts.slice(0, 1).map((c) => c.id),
+    selectedPatternIds: activeDir.styleVisualCue ? [activeDir.patternId] : patterns.map((p) => p.id),
+    selectedFabricIds: [activeDir.styleVisualCue ? activeDir.fabricId : primaryFabric.id],
+    selectedCraftIds: activeDir.styleVisualCue
+      ? (activeDir.craftId ? [activeDir.craftId] : [])
+      : crafts.slice(0, 1).map((c) => c.id),
     referenceCaseIds: [refCase.id],
     estimatedTierNote: "待业务人员核价",
     fittingMemo: bodyRules.map((r) => r.masterConfirmNote).slice(0, 2).join("；") || "待净体量体",
@@ -345,6 +345,8 @@ export function runLocalRuleEngine(params: {
     detail: `${techPack.techPackNo}（${techPack.cadPieces.length} 项裁片，${techPack.shapingInstructions.length} 项归拔工艺）`,
   });
 
+  const styleHits = ctx.detectedStyles.map(s => s.isFallback ? s.name : s.styleId);
+  const styleSummary = ctx.detectedStyles.map(s => s.isFallback ? s.name + "（未收录）" : s.name + "（" + s.styleId + "）");
   const toolTraces: ToolCallTraceStep[] = [
     {
       stepIndex: 1,
@@ -353,8 +355,9 @@ export function runLocalRuleEngine(params: {
       toolName: "parse_requirements_and_conflicts",
       toolLabel: "拆解口语需求与追问缺口",
       inputArgs: { mode, paragraphs: advisorParagraphs.length },
-      matchedAssetIds: bodyRules.map((r) => r.id),
-      resultSummary: `拆出 ${requirements.length} 条需求，命中 ${bodyRules.length} 条体征规则，生成 ${followUpQuestions.length} 个追问`,
+      matchedAssetIds: [...bodyRules.map((r) => r.id), ...styleHits],
+      resultSummary: `拆出 ${requirements.length} 条需求，命中 ${bodyRules.length} 条体征规则，生成 ${followUpQuestions.length} 个追问` +
+        (styleSummary.length ? "，风格词：" + styleSummary.join("、") : ""),
       durationMs: LOCAL_DURATION,
       timestamp: ts,
     },

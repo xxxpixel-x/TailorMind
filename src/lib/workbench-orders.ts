@@ -200,7 +200,7 @@ function applyDirection(pkg: LiangYiPlanPackage, dir: DesignDirectionOption): Li
   const previous = currentDirection(pkg);
   const fabric = FABRIC_KB.find(f => f.id === dir.fabricId);
   const alerts = pkg.proposal.feasibilityAlerts;
-  const collar = dir.id === "modern" && pkg.eightFields.category.includes("旗袍")
+  const collar = dir.styleVisualCue ? pkg.eightFields.collar : dir.id === "modern" && pkg.eightFields.category.includes("旗袍")
     ? "无扣交领，完全避开旗袍立领"
     : previous?.id !== dir.id && /领/.test(dir.collarAndCraftDiff) ? dir.collarAndCraftDiff : pkg.eightFields.collar;
   return withVerification({
@@ -209,6 +209,7 @@ function applyDirection(pkg: LiangYiPlanPackage, dir: DesignDirectionOption): Li
       ...(dir.sheetLengthRatio && { lengthRatio: dir.sheetLengthRatio }),
       ...(dir.commandEdits?.patternId && { structure: dir.garmentSummary }) },
     proposal: { ...pkg.proposal, selectedDirectionId: dir.id, proposalTitle: dir.title,
+      ...(dir.styleVisualCue && { themeConcept: dir.positioning, stylePositioning: dir.tag + " · " + dir.positioning, designHighlights: dir.bullets }),
       feasibilityAlerts: { ...alerts, riskAndCareNotes: alerts.riskAndCareNotes.map(note =>
         fabric && note.startsWith("洗护说明：") ? "洗护说明：" + fabric.careInstruction : note) } },
     ledger: { ...pkg.ledger, projectName: dir.title, ...selectedAssets(dir, pkg) },
@@ -277,9 +278,9 @@ function amendDirection(dir: DesignDirectionOption, edits: DirectionEdits, baseL
 }
 
 function commandSnapshot(pkg: LiangYiPlanPackage): CommandSnapshot {
-  const { selectedDirectionId, proposalTitle, feasibilityAlerts } = pkg.proposal;
+  const { selectedDirectionId, proposalTitle, feasibilityAlerts, themeConcept, stylePositioning, designHighlights } = pkg.proposal;
   const { projectName, directionConfirmed, selectedPatternIds, selectedFabricIds, selectedCraftIds } = pkg.ledger;
-  return { proposal: { selectedDirectionId, proposalTitle, feasibilityAlerts },
+  return { proposal: { selectedDirectionId, proposalTitle, feasibilityAlerts, themeConcept, stylePositioning, designHighlights },
     directions: pkg.proposal.directions.map(({ id, patternId, fabricId, craftId, garmentSummary, collarAndCraftDiff,
       fabricSuggestion, sheetLengthRatio, commandEdits }) => ({ id, patternId, fabricId, craftId, garmentSummary,
       collarAndCraftDiff, fabricSuggestion, sheetLengthRatio, commandEdits })),

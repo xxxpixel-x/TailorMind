@@ -1,4 +1,5 @@
 import type { BodyTailoringRule } from "@/data/kb-body-rules";
+import { STYLE_EXPLORE_OPTION } from "@/data/kb-style-lexicon";
 import type { DetectedColorsResult, ParsedIntentContext } from "@/lib/engine/intent-parser";
 import type { BusinessMode, FollowUpQuestion, RequirementItem } from "@/lib/types";
 
@@ -59,16 +60,14 @@ export function buildTargetedFollowUps(
     });
   }
 
-  // 3b. 「老上海味道」落到哪一处海派符号
-  if (ctx.isOldShanghai && !ctx.oldShanghaiAccent) {
+  const conflict = ctx.styleConflict;
+  if (conflict && !conflict.answer) {
+    const source = ctx.detectedStyles.find(s => conflict.styleNames.includes(s.name));
     qs.push({
-      id: "FQ-OLD-SHANGHAI",
-      question: "“老上海味道”想体现在哪一处？",
-      whyItMatters: "只留一处海派符号点题，其余保持利落，才能有味道又不老气。",
-      impactRank: 3,
-      quickAnswers: ["盘扣点题", "暗纹面料", "细嵌条滚边"],
-      requirementId: findRequirementId(requirements, (r) => r.rawPhrase === "老上海味道"),
-      answerTemplate: "老上海味道体现在{answer}",
+      id: "FQ-STYLE-CONFLICT-" + conflict.id, isConflict: true, impactRank: 2,
+      question: conflict.question, whyItMatters: conflict.whyItMatters, quickAnswers: conflict.quickAnswers,
+      requirementId: findRequirementId(requirements, r => r.rawPhrase === source?.matchedSpan),
+      answerTemplate: "风格主调：{answer}",
       deferAnswers: [],
     });
   }
@@ -100,8 +99,25 @@ export function buildTargetedFollowUps(
     });
   }
 
-  // 5. 没提颜色（按规范绝不擅自定色）
-  if (colors.colors.length === 0 && !colors.hasContrast && !colors.brightColorReq) {
+  // 同等优先级下先问体征，再问风格。
+  for (const [index, style] of ctx.detectedStyles.entries()) {
+    if (style.pickedReading || style.pickedExplore) continue;
+    const entry = style.entry;
+    const secondFallback = style.isFallback && ctx.detectedStyles.slice(0, index).some(s => s.isFallback);
+    qs.push({
+      id: "FQ-STYLE-" + style.styleId + (secondFallback ? "-2" : ""),
+      question: entry?.question ?? "资产库暂无「" + style.name + "」现成样衣，先看三个方向挑感觉吗？",
+      whyItMatters: entry?.whyItMatters ?? "资产库暂无该风格现成样衣，直接按浓、中、淡三个方向出图给客户看图指认，再由设计师确定细节。",
+      impactRank: 4,
+      quickAnswers: [...(entry?.readings.map(r => r.label) ?? []), STYLE_EXPLORE_OPTION],
+      requirementId: findRequirementId(requirements, r => r.rawPhrase === style.matchedSpan),
+      answerTemplate: "风格确认（" + style.name + "）：{answer}",
+      deferAnswers: [],
+    });
+  }
+
+  // 客户选择先看图时，未提及的颜色与季节保留待定。
+  if (!ctx.primaryExploreStyle && colors.colors.length === 0 && !colors.hasContrast && !colors.brightColorReq) {
     qs.push({
       id: "FQ-COLOR",
       question: "颜色有偏好或避讳吗？",
@@ -113,7 +129,7 @@ export function buildTargetedFollowUps(
   }
 
   // 6. 季节与室内外未说明
-  if (!ctx.hasSeasonOrVenue && mode === "bespoke") {
+  if (!ctx.primaryExploreStyle && !ctx.hasSeasonOrVenue && mode === "bespoke") {
     qs.push({
       id: "FQ-SEASON",
       question: "主要在什么季节、室内还是户外穿？",
@@ -128,7 +144,7 @@ export function buildTargetedFollowUps(
   if (mode === "uniform" && qs.length < 2) {
     qs.push({
       id: "FQ-UNI-VI",
-      question: "请确认企业 VI 标准色号及是否安排上门套号？",
+      question: "企业有现成的品牌标准色吗？员工需不需要上门量体套号？",
       whyItMatters: "团装大货需要锁定潘通色号缸差，并统计特体员工人数。",
       impactRank: 5,
       quickAnswers: ["已备好潘通色卡，需要上门套号", "先看三档样衣方向再定色号"],

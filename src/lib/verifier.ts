@@ -1,5 +1,7 @@
 import { isFollowUpAnswerClause, pendingAsks, reqStatus } from "@/lib/workbench-asks";
+import { matchStyleLexicon, STYLE_EXPLORE_OPTION, STYLE_LEXICON } from "@/data/kb-style-lexicon";
 import type {
+  BusinessMode,
   ClauseCoverageItem,
   EightFieldTranslation,
   FollowUpQuestion,
@@ -53,7 +55,18 @@ function splitIntoClauses(rawText: string): string[] {
     .replace(/客户回复[:：]\s*/g, "")
     // 视觉模型的参考图识别结果不是客户原话，不参与逐句核对。
     .replace(/参考图识别[:：][^；\n]*/g, "")
-    .split(/[。！？；，、,.;!?\n]+/)
+    .split(/[。！？；.;!?\n]+/)
+    .flatMap(sentence => {
+      // 保留点选项内部的顿号和逗号，选项之后新增的客户原话仍逐句核对。
+      const prefix = sentence.match(/^\s*风格确认(?:[（(]([^）)]+)[）)])?[:：]\s*/);
+      const entry = prefix && STYLE_LEXICON.find(e => e.name === prefix[1] || e.aliases.includes(prefix[1]));
+      if (prefix) {
+        const tail = sentence.slice(prefix[0].length);
+        const pick = [STYLE_EXPLORE_OPTION, ...(entry?.readings.map(r => r.label) ?? [])].find(p => tail.startsWith(p));
+        if (pick) return [prefix[0] + pick, ...tail.slice(pick.length).split(/[，、,]/)];
+      }
+      return sentence.split(/[，、,]/);
+    })
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 }
@@ -72,7 +85,8 @@ function shareKeyBigrams(a: string, b: string): boolean {
 function checkClauseCoverage(
   customerInput: string,
   requirements: RequirementItem[],
-  followUpQuestions: FollowUpQuestion[] = []
+  followUpQuestions: FollowUpQuestion[],
+  mode: BusinessMode
 ): ClauseCoverageItem[] {
   const clauses = splitIntoClauses(customerInput);
   const results: ClauseCoverageItem[] = [];
@@ -86,6 +100,11 @@ function checkClauseCoverage(
       const span = (req.sourceSpan || "").trim();
       const phrase = (req.rawPhrase || "").trim();
 
+      // 单字风格须在这句原话中独立命中。
+      if (span.length === 1 && span === phrase && req.category === "审美风格") {
+        if (matchStyleLexicon(clause, mode).some(style => style.matchedSpan === span)) matchedIds.push(req.id);
+        continue;
+      }
       if (
         (span.length >= 2 && (clause.includes(span) || span.includes(clause))) ||
         (phrase.length >= 2 && (clause.includes(phrase) || phrase.includes(clause))) ||
@@ -173,7 +192,8 @@ export function verifyRequirementCoverage(params: {
     customerParagraphs: params.customerParagraphs ?? [] });
 
   // 第一步：查“有没有漏”（原话按标点切分，逐句检查覆盖）
-  const clauseCoverage = checkClauseCoverage(customerInput, requirements, params.followUpQuestions ?? []);
+  const clauseCoverage = checkClauseCoverage(customerInput, requirements, params.followUpQuestions ?? [],
+    proposal.uniformTiers ? "uniform" : "bespoke");
   const unhandledClauseCount = clauseCoverage.filter((c) => c.status === "unhandled").length;
 
   const planCorpus = [
@@ -341,7 +361,7 @@ export function verifyRequirementCoverage(params: {
   const pendingAskCount = asks.count;
 
   return {
-    allPassed: failedCount === 0 && unhandledClauseCount === 0 && pendingAskCount === 0,
+    allPassed: requirements.length > 0 && failedCount === 0 && unhandledClauseCount === 0 && pendingAskCount === 0,
     passedCount,
     inferredCount,
     pendingAskCount,

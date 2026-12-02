@@ -1,3 +1,6 @@
+import { STYLE_EXPLORE_OPTION, styleSourceText, withoutStyleAnswers } from "@/data/kb-style-lexicon";
+import type { StyleMatch, StyleReading, StyleTension } from "@/data/kb-style-lexicon";
+import { searchStyleLexiconTool } from "@/lib/kb-tools";
 import type { BusinessMode } from "@/lib/types";
 
 export interface DetectedColor {
@@ -125,6 +128,9 @@ export function findSpan(text: string, regex: RegExp, fallback: string): string 
 }
 
 export interface ParsedIntentContext {
+  detectedStyles: DetectedStyle[];
+  styleConflict?: StyleConflict;
+  primaryExploreStyle?: DetectedStyle;
   isFemale: boolean;
   isWeddingMom: boolean;
   isQipaoOvercoat: boolean;
@@ -156,19 +162,88 @@ export interface ParsedIntentContext {
   styleKeywords: string[];
 }
 
-export const OLD_SHANGHAI_ACCENTS: Record<string, { action: string; assetId: string }> = {
-  盘扣点题: { action: "门襟用一组手工一字盘扣点题，其余不加装饰", assetId: "CRF-02" },
-  暗纹面料: { action: "选用暗纹提花面料，远看素净、近看有纹，不加刺绣", assetId: "FAB-SF-03" },
-  细嵌条滚边: { action: "领口与门襟走 1.5mm 异色细嵌条，其余保持素面", assetId: "CRF-03" },
-};
+export interface DetectedStyle extends StyleMatch {
+  pickedReading?: StyleReading;
+  pickedExplore: boolean;
+  tensionId?: string;
+  tensionAnswer?: string;
+  conflictAnswer?: string;
+}
 
-export const OLD_SHANGHAI_RE = /老上海|上海味道|上海味儿|海派(?:味道|味儿|韵味|风情)|民国风/;
+export interface StyleConflict extends Pick<StyleTension, "id" | "question" | "whyItMatters" | "quickAnswers"> {
+  styleNames: string[];
+  answer?: string;
+  primaryStyleName?: string;
+}
+
+export function pickedStyles(ctx: ParsedIntentContext) {
+  const main = ctx.styleConflict?.primaryStyleName;
+  return ctx.detectedStyles.filter((s): s is DetectedStyle & { pickedReading: StyleReading } => !!s.pickedReading)
+    .sort((a, b) => Number(b.name === main) - Number(a.name === main));
+}
+
+function parseStyleChoices(text: string, mode: BusinessMode) {
+  const paragraphs = text.split(/[；;。！？\n]/).map(p => p.trim());
+  const detectedStyles: DetectedStyle[] = searchStyleLexiconTool({ rawText: text, mode }).map(style => {
+    let pickedReading: StyleReading | undefined;
+    let pickedExplore = false;
+    for (const paragraph of paragraphs) {
+      const reply = paragraph.match(/风格确认[（(]([^）)]+)[）)][:：]\s*(.+)$/);
+      if (reply && (reply[1] === style.name || style.entry?.aliases.includes(reply[1]))) {
+        const answer = reply[2].trim();
+        pickedReading = style.entry?.readings.find(r => r.label === answer || r.legacyAnswer === answer);
+        pickedExplore = answer === STYLE_EXPLORE_OPTION;
+      } else if (!reply) {
+        const legacy = style.entry?.readings.find(r => r.legacyAnswer && paragraph.includes(r.legacyAnswer));
+        if (legacy) { pickedReading = legacy; pickedExplore = false; }
+      }
+    }
+    return { ...style, pickedReading, pickedExplore };
+  });
+
+  const source = styleSourceText(text);
+  const conflicts: StyleConflict[] = [];
+  for (const style of detectedStyles) {
+    for (const tension of style.entry?.tensions ?? []) {
+      const other = detectedStyles.find(s => tension.otherStyleIds?.includes(s.styleId));
+      if (tension.occasionRegex?.test(source) || other) {
+        conflicts.push({ ...tension, styleNames: other ? [other.name, style.name] : [style.name] });
+      }
+    }
+  }
+  if (detectedStyles.length === 2 && !conflicts.some(c => c.styleNames.length === 2)) {
+    const names = detectedStyles.map(s => s.name);
+    conflicts.push({ id: "PAIR", styleNames: names, question: "「" + names.join("」和「") + "」，您更想突出哪一种？",
+      whyItMatters: "主调决定整体轮廓，另一种只在局部呼应。", quickAnswers: names.map(name => name + "为主") });
+  }
+  const answers = paragraphs.map(p => p.match(/风格主调[:：]\s*(.+)$/)?.[1]);
+  for (const conflict of conflicts) {
+    const answer = answers.findLast(a => a && conflict.quickAnswers.includes(a));
+    if (answer) {
+      conflict.answer = answer;
+      if (conflict.styleNames.length === 2) conflict.primaryStyleName = conflict.styleNames[conflict.quickAnswers.indexOf(answer)];
+    }
+  }
+  const styleConflict = conflicts.find(c => !c.answer) ?? conflicts.at(-1);
+  for (const style of detectedStyles) {
+    const relevant = conflicts.filter(c => c.styleNames.includes(style.name));
+    const current = relevant.find(c => !c.answer) ?? relevant.at(-1);
+    style.tensionId = current?.id;
+    style.tensionAnswer = current?.answer;
+    style.conflictAnswer = relevant.map(c => c.answer).filter(Boolean).join("，") || undefined;
+  }
+  const explored = detectedStyles.filter(s => s.pickedExplore);
+  const primaryExploreStyle = explored.find(s => s.name === styleConflict?.primaryStyleName) ?? explored[0];
+  return { detectedStyles, styleConflict, primaryExploreStyle };
+}
 
 export function parseIntentContext(
-  text: string,
+  rawText: string,
   mode: BusinessMode,
   referenceImageCount = 0
 ): ParsedIntentContext {
+  const styles = parseStyleChoices(rawText, mode);
+  const text = withoutStyleAnswers(rawText);
   const isQipaoOvercoat =
     /(?:穿在|搭在|配在?).{0,4}旗袍.{0,4}外|旗袍.{0,4}外搭|旗袍外套/.test(text);
   const isWeddingMom =
@@ -180,8 +255,9 @@ export function parseIntentContext(
     isWeddingMom ||
     /妈妈|母亲|女式|女装|连衣裙|套裙|婆婆|丈母娘|梅花|青果|优雅/.test(text);
   const isNotOld = /(?:别|不要|不).{0,3}老气|显年轻/.test(text);
-  const isOldShanghai = OLD_SHANGHAI_RE.test(text);
-  const oldShanghaiAccent = Array.from(text.matchAll(/盘扣点题|暗纹面料|细嵌条滚边/g)).at(-1)?.[0] ?? "";
+  const haipai = styles.detectedStyles.find(s => s.styleId === "STY-HAIPAI");
+  const isOldShanghai = !!haipai;
+  const oldShanghaiAccent = haipai?.pickedReading?.legacyAnswer ?? "";
   const hasVisionNote = /参考图识别[:：]/.test(text);
   const referencePick = Array.from(text.matchAll(/参考图最喜欢(领型|颜色|面料|廓形)/g)).at(-1)?.[1] ?? "";
   const isAnhuiHui = /安徽|徽派|马头墙/.test(text);
@@ -224,16 +300,6 @@ export function parseIntentContext(
   if (isPlumPattern) kws.push("梅花暗纹", "提花宋锦", "青果西装领");
   if (isMagnolia) kws.push("上海白玉兰", "石库门窗棂");
   if (isLowKeyXYS) kws.push("香云纱", "自然落肩", "内敛低调");
-  // 客户选定点题方式后只检索对应工艺，避免需求写盘扣、方案却配嵌条。
-  if (isOldShanghai) {
-    kws.push(
-      ...({
-        盘扣点题: ["一字盘扣", "盘扣"],
-        暗纹面料: ["暗纹", "织花"],
-        细嵌条滚边: ["嵌条", "滚边"],
-      }[oldShanghaiAccent] ?? ["海派"])
-    );
-  }
   if (/(?:脖子|颈).{0,4}短|卡脖|领子?.{0,4}(?:不要|不能|别).{0,3}高/.test(text)) {
     kws.push("低立领", "短颈");
   }
@@ -242,12 +308,15 @@ export function parseIntentContext(
   if (mode === "uniform") kws.push("团装", "抗皱", "高管", "顾问", "迎宾");
 
   // 显式收集风格调性关键词，供六维解构自动回溯来源，无需在证据层重复维护风格正则。
-  const styleKeywords: string[] = [];
-  if (isOldShanghai) styleKeywords.push("老上海", "海派");
+  const styleKeywords = styles.detectedStyles.flatMap(s => [
+    s.name, s.matchedSpan, ...(s.pickedReading?.searchKeywords ?? []),
+  ]);
+  kws.push(...styleKeywords);
   if (isAnhuiHui) styleKeywords.push("徽派", "安徽");
   if (isMagnolia) styleKeywords.push("白玉兰", "江南");
 
   return {
+    ...styles,
     isFemale,
     isWeddingMom,
     isQipaoOvercoat,

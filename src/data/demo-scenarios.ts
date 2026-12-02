@@ -1,4 +1,4 @@
-import { BusinessMode } from "@/lib/types";
+import type { BusinessMode } from "@/lib/types";
 
 export interface DemoPresetPrompt {
   id: string;

@@ -1,4 +1,5 @@
-import { ASSET_BY_ID, type AssetCategory } from "@/lib/asset-catalog";
+import { ASSET_BY_ID } from "@/lib/asset-catalog";
+import type { AssetCategory } from "@/lib/asset-catalog";
 import { resourceEvidence } from "@/lib/workbench-evidence";
 import type { CommandChange, CommandIntent, CommandTurn, DirectionId, LiangYiPlanPackage, RequirementStatus } from "@/lib/types";
 
@@ -72,6 +73,13 @@ export function localCommand(pkg: LiangYiPlanPackage, text: string): CommandInte
   const target = words.replace(/(?:方向|方案)[ABC]|[ABC](?:方向|方案)?/, "");
   const sleeve = target.match(/^的?(?:袖长|袖子)?(?:改|换|调整|选|采用|用)?(?:成|为|到)?(长袖|九分袖|七分袖)$/);
   if (sleeve) return validateCommand(pkg, { kind: "modify", directionId: selected, sleeveLength: sleeve[1] });
+  const strength = words.match(/^(?:(?:[\p{Script=Han}A-Z]{1,8})?(?:风格|风味|味道|味|感|风))?(?:再|更|稍微)?(浓|淡|中等)(?:一点|一些|点)?$/u);
+  if (strength) {
+    const level = strength[1] === "中等" ? "中" : strength[1];
+    const tagged = pkg.proposal.directions.find(d => d.tag.endsWith("· " + level) || d.tag.endsWith("·" + level));
+    const defaults: Record<string, DirectionId> = { 浓: "classic", 中: "accent", 淡: "modern" };
+    return validateCommand(pkg, { kind: "modify", directionId: tagged?.id ?? defaults[level], select: true });
+  }
   const style = words.match(/^(?:(?:换|选|要|来|改)(?:成|为)?(?:一?个)?)?更?(年轻|稳妥|有亮点)(?:一些|一点)?的?(?:方向|方案)?$/);
   if (style) return validateCommand(pkg, { kind: "modify", directionId: style[1] === "年轻" ? "modern" : style[1] === "稳妥" ? "classic" : "accent", select: true });
 

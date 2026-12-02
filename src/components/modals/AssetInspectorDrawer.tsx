@@ -7,6 +7,7 @@ import { FABRIC_KB } from "@/data/kb-fabrics";
 import { CRAFT_KB } from "@/data/kb-crafts";
 import { BODY_TAILORING_RULES } from "@/data/kb-body-rules";
 import { CASE_KB } from "@/data/kb-cases";
+import { STYLE_LEXICON } from "@/data/kb-style-lexicon";
 import { ASSET_BY_ID } from "@/lib/asset-catalog";
 import type { HistoricalCaseAsset } from "@/lib/types";
 
@@ -36,6 +37,7 @@ export default function AssetInspectorDrawer({
   const craft = CRAFT_KB.find((c) => c.id === assetId);
   const rule = BODY_TAILORING_RULES.find((r) => r.id === assetId);
   const historicalCase = CASE_KB.find((c) => c.id === assetId);
+  const styleEntry = STYLE_LEXICON.find((s) => s.id === assetId);
   const catalogItem = ASSET_BY_ID.get(assetId);
   const relatedCases = CASE_KB.filter(
     (c) =>
@@ -68,6 +70,8 @@ export default function AssetInspectorDrawer({
                 ? "体型裁剪规则"
                 : historicalCase
                 ? "历史案例"
+                : styleEntry
+                ? "风格转译词典"
                 : "资产档案"}
             </span>
           </div>
@@ -265,6 +269,52 @@ export default function AssetInspectorDrawer({
                   <dd className="m-0">{rule.masterConfirmNote}</dd>
                 </div>
               </dl>
+            </>
+          )}
+
+          {styleEntry && (
+            <>
+              <h2 className="font-serif m-0 text-[22px] font-bold text-ink">
+                {styleEntry.name}风格转译
+              </h2>
+              <div className="text-[13px] text-cinnabar">
+                {styleEntry.reviewed ? "已经设计师核准" : "草案待设计师核准"}
+              </div>
+              <dl className="m-0 border-b border-paper-border">
+                <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-3 border-t border-paper-border py-2.5">
+                  <dt className="text-ink-light">客户常用词</dt>
+                  <dd className="m-0 text-ink">{styleEntry.aliases.join("、")}</dd>
+                </div>
+                <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-3 border-t border-paper-border py-2.5">
+                  <dt className="text-ink-light">客户追问</dt>
+                  <dd className="m-0 text-ink">{styleEntry.question}</dd>
+                </div>
+                <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-3 border-t border-paper-border py-2.5">
+                  <dt className="text-ink-light">顾问说明</dt>
+                  <dd className="m-0">{styleEntry.whyItMatters}</dd>
+                </div>
+              </dl>
+              <div>
+                <div className="mb-2 text-[13px] font-medium text-ink">三种大白话解读 → 专业做法</div>
+                <ul className="m-0 list-disc space-y-2 pl-4 text-[13px]">
+                  {styleEntry.readings.map((rd) => (
+                    <li key={rd.label}>
+                      <span className="font-medium text-ink">{rd.label}</span>：{rd.solutionAction}
+                      {rd.assetId ? `（${rd.assetId}）` : "（资产库暂无对应）"}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <div className="mb-2 text-[13px] font-medium text-ink">浓 / 中 / 淡三档浓度落法</div>
+                <ul className="m-0 list-disc space-y-1.5 pl-4 text-[13px]">
+                  {styleEntry.intensity.map((tier) => (
+                    <li key={tier.directionId}>
+                      <span className="font-medium text-ink">{tier.level}</span>：{tier.detail}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </>
           )}
 

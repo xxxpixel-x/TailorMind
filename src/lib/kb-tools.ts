@@ -1,4 +1,6 @@
-import { BODY_TAILORING_RULES, type BodyTailoringRule } from "@/data/kb-body-rules";
+import { BODY_TAILORING_RULES } from "@/data/kb-body-rules";
+import type { BodyTailoringRule } from "@/data/kb-body-rules";
+import { matchStyleLexicon } from "@/data/kb-style-lexicon";
 import { PATTERN_KB } from "@/data/kb-patterns";
 import { FABRIC_KB } from "@/data/kb-fabrics";
 import { CRAFT_KB } from "@/data/kb-crafts";
@@ -10,6 +12,11 @@ import type {
   HistoricalCaseAsset,
   PatternAsset,
 } from "@/lib/types";
+
+export function searchStyleLexiconTool(args: { rawText?: string; mode: BusinessMode; keywords?: string[] }) {
+  // 有原话时只按原话判断，避免模型补出的同义词绕过明确款式与团装限制。
+  return matchStyleLexicon(args.rawText?.trim() || (args.keywords ?? []).join("，"), args.mode);
+}
 
 function scoreTextMatch(haystack: string, keywords: string[]): number {
   let score = 0;
@@ -197,6 +204,22 @@ export function retrieveSimilarCasesTool(args: {
 }
 
 export const AGENT_OPENAI_TOOLS = [
+  {
+    type: "function" as const,
+    function: {
+      name: "search_style_lexicon",
+      description: "按客户原话检索最多两种风格及大白话解读。严禁编造资产编号，没有对应资产时留空，交设计师确定。",
+      parameters: {
+        type: "object",
+        properties: {
+          mode: { type: "string", enum: ["bespoke", "uniform"] },
+          rawText: { type: "string", description: "客户原话" },
+          keywords: { type: "array", items: { type: "string" } },
+        },
+        required: ["mode", "rawText"],
+      },
+    },
+  },
   {
     type: "function" as const,
     function: {

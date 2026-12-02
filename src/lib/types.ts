@@ -123,6 +123,8 @@ export interface RequirementItem {
   solutionAction: string; // 怎么落实（简明具体做法）
   rationale: string; // 依据说明
   ruleOrAssetId?: string;
+  customerPick?: string; // 客户点选的风格解读
+  needsDesignerApproval?: boolean; // 转译或参考细节待设计师核准
   status: RequirementStatus;
   ownerRole: RequirementOwnerRole;
   needsMasterApproval?: boolean; // 仅对 general_tailoring_pending_master 的体型规则为 true（显示“待制版师核准”）
@@ -237,6 +239,7 @@ export interface DesignDirectionOption {
   garmentSummary: string;
   collarAndCraftDiff: string;
   fabricSuggestion: string;
+  styleVisualCue?: string; // 本方向出图时使用的风格细节
   suitableFor: string;
   hardReqGuarantee: string;
   commandEdits?: DirectionEdits;
@@ -385,6 +388,7 @@ export interface ToolCallTraceStep {
   toolName:
     | "parse_requirements_and_conflicts"
     | "search_body_rules"
+    | "search_style_lexicon"
     | "search_patterns"
     | "search_fabrics"
     | "search_crafts"
@@ -462,7 +466,8 @@ export type CommandIntent = CommandChange
 export interface CommandSnapshot {
   directions: Pick<DesignDirectionOption, "id" | "patternId" | "fabricId" | "craftId" | "fabricSuggestion"
     | "garmentSummary" | "collarAndCraftDiff" | "sheetLengthRatio" | "commandEdits">[];
-  proposal: Pick<ProposalDraft, "selectedDirectionId" | "proposalTitle" | "feasibilityAlerts">;
+  proposal: Pick<ProposalDraft, "selectedDirectionId" | "proposalTitle" | "feasibilityAlerts">
+    & Partial<Pick<ProposalDraft, "themeConcept" | "stylePositioning" | "designHighlights">>;
   ledger: Pick<BusinessLedger, "projectName" | "directionConfirmed" | "selectedPatternIds" | "selectedFabricIds" | "selectedCraftIds">;
   requirements: RequirementItem[];
   eightFields: EightFieldTranslation;
@@ -498,8 +503,9 @@ export interface InterviewPhoto {
 }
 
 export interface PlanSnapshot {
-  directions: (CommandSnapshot["directions"][number] & Pick<DesignDirectionOption, "tag" | "title">)[];
-  proposal: Pick<ProposalDraft, "selectedDirectionId" | "proposalTitle" | "feasibilityAlerts" | "handoffItems" | "uniformTiers">;
+  directions: (CommandSnapshot["directions"][number] & Pick<DesignDirectionOption, "tag" | "title" | "styleVisualCue">
+    & Partial<Pick<DesignDirectionOption, "bullets" | "positioning" | "restraintNote" | "suitableFor" | "swatches">>)[];
+  proposal: CommandSnapshot["proposal"] & Pick<ProposalDraft, "handoffItems" | "uniformTiers">;
   assets: Omit<CommandSnapshot["ledger"], "projectName">;
   eightFields: EightFieldTranslation;
   requirements: RequirementItem[];

@@ -1,6 +1,8 @@
 import type { BodyTailoringRule } from "@/data/kb-body-rules";
+import { STYLE_EXPLORE_OPTION } from "@/data/kb-style-lexicon";
 import { CASE_KB } from "@/data/kb-cases";
 import { FABRIC_KB } from "@/data/kb-fabrics";
+import { CRAFT_KB } from "@/data/kb-crafts";
 import { PATTERN_KB } from "@/data/kb-patterns";
 import {
   retrieveSimilarCasesTool,
@@ -8,13 +10,8 @@ import {
   searchFabricsTool,
   searchPatternsTool,
 } from "@/lib/kb-tools";
-import {
-  findSpan,
-  OLD_SHANGHAI_ACCENTS,
-  OLD_SHANGHAI_RE,
-  type DetectedColorsResult,
-  type ParsedIntentContext,
-} from "@/lib/engine/intent-parser";
+import { findSpan, pickedStyles } from "@/lib/engine/intent-parser";
+import type { DetectedColorsResult, ParsedIntentContext } from "@/lib/engine/intent-parser";
 import type {
   BusinessMode,
   CraftAsset,
@@ -37,6 +34,14 @@ export interface SelectedAssetsBundle {
   refCase: HistoricalCaseAsset;
 }
 
+function preferStyleAsset<T extends { id: string }>(matches: T[], catalog: T[], picks: (string | undefined)[]) {
+  for (const id of picks) {
+    const asset = catalog.find(item => item.id === id);
+    if (asset) return [asset, ...matches.filter(item => item.id !== id)];
+  }
+  return matches;
+}
+
 export function selectMatchedAssets(params: {
   mode: BusinessMode;
   fullText: string;
@@ -44,12 +49,14 @@ export function selectMatchedAssets(params: {
   bodyRules: BodyTailoringRule[];
 }): SelectedAssetsBundle {
   const { mode, fullText, ctx, bodyRules } = params;
+  const picks = pickedStyles(ctx).map(s => s.pickedReading.assetId);
 
   let patterns = searchPatternsTool({
     mode,
     keywords: ctx.searchKeywords,
     bodyOrRoleSignals: bodyRules.map((r) => r.bodyFeature),
   });
+  patterns = preferStyleAsset(patterns, PATTERN_KB, picks);
   // 精准约束母版选择（确保 6 个官方案例和旗袍外搭均命中正确母版）
   if (ctx.isQipaoOvercoat || ctx.isWeddingMom) {
     patterns = [
@@ -87,6 +94,7 @@ export function selectMatchedAssets(params: {
     fabrics = [FABRIC_KB.find((f) => f.id === "FAB-SF-04")!, FABRIC_KB.find((f) => f.id === "FAB-SF-01")!];
   }
 
+  fabrics = preferStyleAsset(fabrics, FABRIC_KB, picks);
   const requireMachineWash = /(?:必须|要求|需要|希望)?(?:能|可|可以)?(?:机洗|水洗)|(?:不能|不要|不接受)干洗/.test(
     fullText
   );
@@ -97,11 +105,12 @@ export function selectMatchedAssets(params: {
     ];
   }
 
-  const crafts = searchCraftsTool({
+  let crafts = searchCraftsTool({
     mode,
     keywords: ctx.searchKeywords,
     subtleViOrTrim: mode === "uniform" || ctx.isNotOld || ctx.isLowKeyXYS,
   });
+  crafts = preferStyleAsset(crafts, CRAFT_KB, picks);
   const similarCases = retrieveSimilarCasesTool({ mode, keywords: ctx.searchKeywords });
 
   return {
@@ -122,10 +131,9 @@ export function buildRequirements(params: {
   ctx: ParsedIntentContext;
   colors: DetectedColorsResult;
   bodyRules: BodyTailoringRule[];
-  primaryPattern: PatternAsset;
   primaryFabric: FabricAsset;
 }): RequirementItem[] {
-  const { mode, fullText, ctx, colors, bodyRules, primaryPattern, primaryFabric } = params;
+  const { mode, fullText, ctx, colors, bodyRules, primaryFabric } = params;
   const requirements: RequirementItem[] = [];
   let idx = 1;
   const pushReq = (item: Omit<RequirementItem, "id" | "index">) => {
@@ -304,19 +312,28 @@ export function buildRequirements(params: {
     });
   }
 
-  // 老上海味道（审美点题，归设计师）
-  if (ctx.isOldShanghai) {
-    const accent = OLD_SHANGHAI_ACCENTS[ctx.oldShanghaiAccent];
+  for (const style of ctx.detectedStyles) {
+    const reading = style.pickedReading;
+    const hasReference = style.entry?.readings.some(r => r.assetId);
+    let action = reading?.solutionAction ?? (hasReference
+      ? "先确认客户喜欢的细节，再选用相应版型、面料或工艺"
+      : "资产库暂无对应风格，交设计师确定");
+    if (style.pickedExplore) {
+      action = (hasReference ? "" : "资产库暂无对应风格。") + "已按三种浓度生成三个方向供客户看图挑选，细节交设计师确认";
+    }
+    if (style.conflictAnswer) action += "。客户取舍为“" + style.conflictAnswer + "”";
     pushReq({
-      rawPhrase: "老上海味道",
-      sourceSpan: findSpan(fullText, new RegExp(OLD_SHANGHAI_RE.source + "(?:的)?(?:味道|感觉|风格)?"), "老上海味道"),
+      rawPhrase: style.matchedSpan,
+      sourceSpan: style.matchedSpan,
       category: "审美风格",
       isHardRequirement: true,
       priority: 2,
-      solutionAction: accent?.action ?? "只留一处海派符号点题（盘扣、暗纹或细嵌条），其余保持利落",
-      rationale: "海派味道靠一处工艺点题，不靠满身元素堆叠，与「不老气」同时成立",
-      ruleOrAssetId: accent?.assetId,
-      status: accent ? "已落实" : "推断",
+      solutionAction: action,
+      rationale: style.entry?.whyItMatters ?? "词典尚未收录，客户看图指认后由设计师定稿",
+      ruleOrAssetId: reading?.assetId,
+      status: reading ? "已落实" : "推断",
+      customerPick: style.pickedExplore ? STYLE_EXPLORE_OPTION : reading?.label,
+      needsDesignerApproval: !reading?.reviewed || !reading.assetId,
       ownerRole: "设计师",
       needsMasterApproval: false,
     });
@@ -426,21 +443,6 @@ export function buildRequirements(params: {
     });
   }
 
-  if (requirements.length === 0) {
-    pushReq({
-      rawPhrase: fullText.slice(0, 20),
-      sourceSpan: fullText.slice(0, 20),
-      category: "审美风格",
-      isHardRequirement: true,
-      priority: 2,
-      solutionAction: `基于 ${primaryPattern.id} 与 ${primaryFabric.name} 起草方案`,
-      rationale: "基础定制意向",
-      ruleOrAssetId: primaryPattern.id,
-      status: "推断",
-      ownerRole: "顾问",
-    });
-  }
-
   // 按原话出现顺序重新编号 1, 2, 3...，确保左栏上标严格从左到右递增
   requirements.sort((a, b) => {
     const posA = a.sourceSpan ? fullText.indexOf(a.sourceSpan) : -1;
@@ -486,6 +488,8 @@ export function buildEightFields(params: {
   const hasWideShoulder = bodyRules.some((r) => r.id === "RULE-SF-05");
   const hasShortNeck = bodyRules.some((r) => r.id === "RULE-SF-01");
   const hasThinNeck = bodyRules.some((r) => r.id === "RULE-SF-02");
+  const pickedDetails = ctx.detectedStyles.flatMap(({ pickedReading }) =>
+    pickedReading ? [pickedReading.patternCraftField || pickedReading.solutionAction] : []);
 
   return {
     category: ctx.isQipaoOvercoat
@@ -547,7 +551,7 @@ export function buildEightFields(params: {
       ? "海派白玉兰与花窗同色系暗纹，门襟极细嵌条"
       : mode === "uniform"
       ? "内门襟品牌色包边 + 左驳头如意免伤衣徽章扣眼，外观无外露大 Logo"
-      : "无特殊需求",
+      : pickedDetails.join("；") || "无特殊需求",
     lengthRatio: ctx.hasShortHeight
       ? `衣长控制在臀围线以上${ctx.isQipaoOvercoat ? "，盖过旗袍腰线" : ""}${
           hasThickArm ? `；直筒${ctx.sleeveLengthPref || "长/九分袖"}` : ""
@@ -615,6 +619,7 @@ export function buildLockedHardBadges(params: {
 export function buildHandoffItems(params: {
   mode: BusinessMode;
   bodyRules: BodyTailoringRule[];
+  requirements: RequirementItem[];
 }): HumanHandoffItem[] {
   const { mode, bodyRules } = params;
   const hasHunchback = bodyRules.some((r) => r.id === "RULE-GEN-01");
@@ -636,5 +641,11 @@ export function buildHandoffItems(params: {
     { task: "放量数值与富怡/ET 工业纸样", owner: "制版师" },
     { task: "实物面料色卡与手感签样", owner: "顾问" },
     { task: "正式报价、交期、合同与排产下单", owner: "业务人员" },
+    ...designerHandoff(params.requirements),
   ];
+}
+
+export function designerHandoff(requirements: RequirementItem[]): HumanHandoffItem[] {
+  const names = requirements.filter(r => r.needsDesignerApproval).map(r => r.rawPhrase);
+  return names.length ? [{ task: "核准风格转译与参考细节（" + names.join("、") + "）", owner: "设计师" }] : [];
 }

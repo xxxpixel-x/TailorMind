@@ -142,10 +142,15 @@ export default function Screen1Interview({ pkg, draftInput, onDraftInputChange, 
             <span>{r.solutionAction}</span>
             <Pencil size={12} className="how-edit-ico" aria-hidden="true" />
           </button>}
-        <span className="ref">{r.ruleOrAssetId && (ASSET_BY_ID.has(r.ruleOrAssetId)
-            ? <button onClick={() => onInspectAsset(r.ruleOrAssetId!)}>{r.ruleOrAssetId}</button>
-            : <span>{r.ruleOrAssetId}</span>)}
-          {r.needsMasterApproval && " · 待制版师核准"}</span></div>
+        <span className="ref">{[
+          r.ruleOrAssetId && (ASSET_BY_ID.has(r.ruleOrAssetId)
+            ? <button key="asset" onClick={() => onInspectAsset(r.ruleOrAssetId!)}>{r.ruleOrAssetId}</button>
+            : <span key="asset">{r.ruleOrAssetId}</span>),
+          r.customerPick && <span key="pick">客户选：{r.customerPick}</span>,
+          !r.ruleOrAssetId && r.needsDesignerApproval && <span key="unmatched">资产库暂无对应</span>,
+          r.needsMasterApproval && <span key="master">待制版师核准</span>,
+          r.needsDesignerApproval && <span key="designer">待设计师核准</span>,
+        ].filter(Boolean).map((node, i) => <Fragment key={i}>{i > 0 && " · "}{node}</Fragment>)}</span></div>
       <button className={`chip ${tone(st(r))}`} title="切换需求状态" onClick={() => onEditRequirement(r.id, { status: statusOrder[(statusOrder.indexOf(st(r)) + 1) % statusOrder.length] })}>{st(r)}</button>
     </div>)}
     {looseQuestions.map(({ question: q }) => <div className="req" key={q.id}><span className="no">—</span><span className="said">{q.question}</span>

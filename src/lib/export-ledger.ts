@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import { LiangYiPlanPackage, WorkflowStage } from "@/lib/types";
+import type { LiangYiPlanPackage, WorkflowStage } from "@/lib/types";
 import { buildPatternRoomTechPack } from "@/lib/tech-pack-builder";
 import { currentDirection, ledgerStatus, modeLabel, pendingAsks, reqStatus } from "@/lib/workbench-orders";
 
@@ -54,11 +54,11 @@ export function exportFullWorkbookXlsx(pkg: LiangYiPlanPackage) {
     ["编号", "客户原话", "类别", "硬/软要求", "对应做法", "核验状态与依据"],
     ...pkg.requirements.map((r) => [
       r.id,
-      r.rawPhrase,
+      r.customerPick ? `${r.rawPhrase}（客户选：${r.customerPick}）` : r.rawPhrase,
       r.category,
       r.isHardRequirement ? `硬要求(P${r.priority})` : `软建议(P${r.priority})`,
       r.solutionAction,
-      `[${reqStatus(r, pendingAsks(pkg).asked)}] ${r.rationale}`,
+      `[${reqStatus(r, pendingAsks(pkg).asked)}${r.needsDesignerApproval ? " · 待设计师核准" : ""}] ${r.rationale}`,
     ]),
     ["", "", "", "", "", ""],
     ["二、上服标准八项设计语言转化表", "", "", "", "", ""],
@@ -267,11 +267,18 @@ export function exportProposalAndVisualPackMarkdown(pkg: LiangYiPlanPackage) {
 ${pkg.requirements
   .map(
     (r) =>
-      `| ${r.id} | ${r.rawPhrase} | ${r.category} | ${
+      `| ${r.id} | ${r.customerPick ? `${r.rawPhrase}（客户选：${r.customerPick}）` : r.rawPhrase} | ${r.category} | ${
         r.isHardRequirement ? "硬要求" : "软建议"
-      } | ${r.solutionAction} | ${reqStatus(r, pendingAsks(pkg).asked)}（${r.rationale}） |`
+      } | ${r.solutionAction} | ${reqStatus(r, pendingAsks(pkg).asked)}${
+        r.needsDesignerApproval ? " · 待设计师核准" : ""
+      }（${r.rationale}） |`
   )
   .join("\n")}
+${
+  pkg.requirements.some((r) => r.needsDesignerApproval)
+    ? "\n> **风格转译核准提示**：本单含风格词典草案转译或资产库暂无对应风格项，已标记「待设计师核准」，请主理设计师复核具体版型与工艺细节。\n"
+    : ""
+}
 
 ---
 

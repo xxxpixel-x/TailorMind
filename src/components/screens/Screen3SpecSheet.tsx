@@ -264,7 +264,7 @@ export default function Screen3SpecSheet({ pkg, initialView = "spec", onUpdateEi
       <div className="sheet-extra no-print"><button className="ghost" onClick={() => setShowReqs(!showReqs)} aria-expanded={showReqs}>{showReqs ? "收起需求对照" : "需求对照"}</button>
         <button className="ghost" onClick={onOpenVisualPrompts}>视觉企划板</button></div>
       <section className={showReqs ? "sheet-reqs" : "sheet-reqs print-only"}><h3 className="sec">需求对照</h3>
-        {requirements.map(r => <div className="risk" key={r.id}><b>Nº{String(r.index).padStart(2, "0")}</b><span>{r.rawPhrase} · {r.solutionAction}（{reqStatus(r, asked)}）</span></div>)}</section>
+        {requirements.map(r => <div className="risk" key={r.id}><b>Nº{String(r.index).padStart(2, "0")}</b><span>{r.rawPhrase} · {r.solutionAction}（{reqStatus(r, asked)}{r.customerPick ? ` · 客户选：${r.customerPick}` : ""}{r.needsDesignerApproval ? " · 待设计师核准" : ""}）</span></div>)}</section>
       <PhotoGallery photos={pkg.photos} print />
       <div className="signatures print-only">{["顾问", "设计师", "制版师"].map(role => <span key={role}>{role}</span>)}</div>
     </article>

@@ -1,5 +1,6 @@
 import type { BodyTailoringRule } from "@/data/kb-body-rules";
-import type { DetectedColorsResult, ParsedIntentContext } from "@/lib/engine/intent-parser";
+import { exploreTiers } from "@/data/kb-style-lexicon";
+import { pickedStyles, type DetectedColorsResult, type ParsedIntentContext } from "@/lib/engine/intent-parser";
 import type {
   BusinessMode,
   DesignDirectionOption,
@@ -17,13 +18,14 @@ export function compileDirectionPrompt(
   const colorLabel = pkg.eightFields.color.includes("无特殊需求")
     ? dir.swatches[0]?.label || "东方素雅深色"
     : pkg.eightFields.color;
-  const cn = `${dir.title}设计效果图，挂拍或半身商业棚拍，暖米色宣纸背景。色彩严格为${colorLabel}，面料为${dir.fabricSuggestion}，结构卖点：${dir.bullets.join("，")}；${dir.commandEdits?.sleeveLength || ""}${pkg.eightFields.easeAllowance}。遵循海派克制审美，无大面积繁复刺绣与亮片，细节工整清晰。`;
-  const en = `Haipai Neo-Chinese bespoke garment "${dir.title}", studio fashion presentation on warm rice paper background, fabric: ${dir.fabricSuggestion}, restrained tailoring with clean lines, natural soft studio lighting, ultra detailed --ar 4:5 --v 6.1`;
+  const styling = dir.styleVisualCue || "遵循海派克制审美，无大面积繁复刺绣与亮片";
+  const cn = `${dir.title}设计效果图，挂拍或半身商业棚拍，暖米色宣纸背景。色彩严格为${colorLabel}，面料为${dir.fabricSuggestion}，结构卖点：${dir.bullets.join("，")}；${dir.commandEdits?.sleeveLength || ""}${pkg.eightFields.easeAllowance}。${styling}，细节工整清晰。`;
+  const en = `${dir.styleVisualCue ? "" : "Haipai Neo-Chinese "}bespoke garment "${dir.title}", studio fashion presentation on warm rice paper background, fabric: ${dir.fabricSuggestion}, ${dir.styleVisualCue || "restrained tailoring with clean lines"}, natural soft studio lighting, ultra detailed --ar 4:5 --v 6.1`;
   const neg = "颜色跑偏, 大面积金花满绣, 廉价亮片, 紧身短袖, 泡泡袖, 卡通插画感";
   return { cn, en, neg };
 }
 
-export function buildDirections(params: {
+interface DirectionInputs {
   mode: BusinessMode;
   ctx: ParsedIntentContext;
   colors: DetectedColorsResult;
@@ -31,7 +33,54 @@ export function buildDirections(params: {
   primaryFabric: FabricAsset;
   altFabric: FabricAsset;
   bodyRules: BodyTailoringRule[];
-}): DesignDirectionOption[] {
+}
+
+export function buildDirections(params: DirectionInputs & { eightFields: EightFieldTranslation }): DesignDirectionOption[] {
+  const directions = baseDirections(params);
+  const { ctx, eightFields } = params;
+  const explored = ctx.primaryExploreStyle;
+  const tiers = explored && exploreTiers(explored);
+  const picked = pickedStyles(ctx);
+  const readings = picked.map(s => s.pickedReading);
+  const mainReading = readings[0];
+  const conflicts = [...new Set(ctx.detectedStyles.flatMap(s => s.conflictAnswer ? [s.conflictAnswer] : []))];
+  if (!explored && !mainReading && !conflicts.length) return directions;
+
+  const ids = readings.map(r => r.assetId);
+  const craftId = ids.find(id => id?.startsWith("CRF-"));
+  const patternId = ids.some(id => id?.startsWith("PAT-")) ? params.primaryPattern.id : undefined;
+  const fabric = ids.some(id => id?.startsWith("FAB-")) ? params.primaryFabric : undefined;
+  const styleNames = picked.map(s => s.name).join("与");
+  return directions.map(dir => {
+    const tier = tiers?.find(t => t.directionId === dir.id);
+    const name = explored && tier ? explored.name + " · " + tier.level : styleNames;
+    const tag = tier ? dir.tag + " · " + tier.level : dir.tag;
+    const detail = [tier?.detail, ...readings.map(r => r.patternCraftField), ...conflicts].filter(Boolean).join("；");
+    if (!tier && !mainReading) return { ...dir, positioning: dir.positioning + "，" + detail, styleVisualCue: detail };
+    const title = [name, dir.id === "accent" && mainReading ? mainReading.label : dir.tag.split(" · ")[1], eightFields.category].join(" · ");
+    const fabricSuggestion = fabric?.name ?? dir.fabricSuggestion;
+    const secondColor = params.colors.colors[1];
+    const detailSwatch = secondColor ? { hex: secondColor.hex, label: secondColor.nameCn }
+      : params.colors.hasContrast || params.colors.brightColorReq ? dir.swatches[1]
+      : { hex: dir.swatches[0].hex, label: "同色细节参考" };
+    return {
+      ...dir, title, tag, styleVisualCue: detail,
+      positioning: name + "，" + detail,
+      bullets: [tier?.detail ?? mainReading.patternCraftField, fabricSuggestion, eightFields.lengthRatio],
+      restraintNote: detail, collarAndCraftDiff: detail, garmentSummary: title + "，" + eightFields.structure,
+      patternId: patternId ?? dir.patternId, fabricId: fabric?.id ?? dir.fabricId, fabricSuggestion,
+      craftId: mainReading ? craftId : dir.craftId,
+      swatches: [dir.swatches[0], detailSwatch],
+      suitableFor: tier ? "希望尝试" + name + "这一档浓度的客户" : "偏好「" + mainReading.label + "」的客户",
+      referenceImageUrl: dir.id === "accent" && mainReading?.imageUrl ? mainReading.imageUrl : dir.referenceImageUrl,
+      referenceImageCaption: dir.id === "accent" && mainReading?.imageUrl
+        ? "风格细节参考 · " + mainReading.label
+        : dir.referenceImageCaption,
+    };
+  });
+}
+
+function baseDirections(params: DirectionInputs): DesignDirectionOption[] {
   const { mode, ctx, colors, primaryPattern, primaryFabric, altFabric } = params;
   const mainColor = colors.colors[0];
   const colorLabel = mainColor
@@ -299,8 +348,6 @@ export function buildDirections(params: {
   const fabricShort =
     primaryFabric.name.match(/提花宋锦|宋锦|香云纱|织花绸|三醋酸提花|三醋酸|真丝暗纹|真丝|肌理针织|针织|羊毛呢|亮面缎|醋酸/)?.[0] ||
     primaryFabric.name.replace(/（.*?）/g, "").slice(0, 6);
-  // 客户选「盘扣点题」时，B 方向的点题工艺换成一字盘扣。
-  const frog = ctx.oldShanghaiAccent === "盘扣点题";
   return [
     {
       id: "classic",
@@ -351,8 +398,6 @@ export function buildDirections(params: {
       tag: "B · 一处亮点",
       title: ctx.isAnhuiHui
         ? "徽派马头墙撞色肌理针织外套"
-        : frog
-        ? `${colorTitle}哑光香云纱 · 一字盘扣外套`
         : `${colorTitle}哑光香云纱 · 细嵌条外套`,
       swatches: ctx.isAnhuiHui
         ? [
@@ -361,7 +406,7 @@ export function buildDirections(params: {
           ]
         : [
             { hex: mainHex, label: mainColor?.nameCn || "深乌金褐" },
-            { hex: "#A8432F", label: frog ? "同色一字盘扣" : "1.5mm 细嵌条" },
+            { hex: "#A8432F", label: "1.5mm 细嵌条" },
           ],
       bullets: ctx.isAnhuiHui
         ? [
@@ -370,7 +415,7 @@ export function buildDirections(params: {
             "3cm 以内圆角低立领不卡脖",
           ]
         : [
-            frog ? "门襟一组手工一字盘扣点题，老上海味道只留这一处" : "门襟一道 1.5mm 极细滚边提神",
+            "门襟一道 1.5mm 极细滚边提神",
             "自然落肩柔和舒展，哑光内敛",
             "远看素净，近距离显手工细节",
           ],
@@ -380,11 +425,11 @@ export function buildDirections(params: {
       referenceImageCaption: ctx.isAnhuiHui ? "案例五实物" : "哑光香云纱细嵌条效果图",
       patternId: ctx.isAnhuiHui ? "PAT-SF-05" : "PAT-SF-04",
       fabricId: ctx.isAnhuiHui ? "FAB-SF-06" : "FAB-SF-02",
-      craftId: ctx.isAnhuiHui ? "CRF-04" : frog ? "CRF-02" : "CRF-03",
+      craftId: ctx.isAnhuiHui ? "CRF-04" : "CRF-03",
       positioning: "留出一处克制文化或工艺记忆点",
-      restraintNote: frog ? "全身只保留一组盘扣，不加滚边与刺绣" : "全身只保留一处结构分割或极细滚边",
-      garmentSummary: ctx.isAnhuiHui ? "马头墙阶梯分割低立领夹克" : frog ? "自然落肩哑光一字盘扣外套" : "自然落肩哑光细嵌条外套",
-      collarAndCraftDiff: ctx.isAnhuiHui ? "阶梯撞色分割 + 菱格肌理" : frog ? "手工刮浆一字盘扣" : "1.5mm 极细门襟滚边",
+      restraintNote: "全身只保留一处结构分割或极细滚边",
+      garmentSummary: ctx.isAnhuiHui ? "马头墙阶梯分割低立领夹克" : "自然落肩哑光细嵌条外套",
+      collarAndCraftDiff: ctx.isAnhuiHui ? "阶梯撞色分割 + 菱格肌理" : "1.5mm 极细门襟滚边",
       fabricSuggestion: ctx.isAnhuiHui ? "肌理提花针织" : "非遗香云纱",
       suitableFor: "希望衣服有含蓄文化质感与故事性的客户",
       hardReqGuarantee: "已覆盖全部领型、松量与色彩要求",
@@ -444,6 +489,9 @@ export function buildVisualSlots(params: {
 
   const taboos = bodyRules.map((r) => r.taboo).join(", ");
   const firstDir = directions[0];
+  const styleCue = ctx.primaryExploreStyle
+    ? "三款并列对照，" + directions.map(d => d.tag + "：" + d.styleVisualCue).join("；")
+    : firstDir?.styleVisualCue;
 
   return [
     {
@@ -451,14 +499,14 @@ export function buildVisualSlots(params: {
       titleCn: "成衣正背面设计图",
       titleEn: "DESIGN EFFECT",
       subLabel: `${eightFields.category} · ${lockedColorCn}`,
-      seedreamPromptCn: `${eightFields.category}设计效果图，正背面平铺在暖米色纸面背景。主色为${lockedColorCn}，面料为${primaryFabric.name}，${eightFields.structure}，${eightFields.collar}，${eightFields.lengthRatio}，${eightFields.easeAllowance}。遵循克制海派风格，无多余装饰，商业柔光棚拍。`,
+      seedreamPromptCn: `${eightFields.category}设计效果图，正背面平铺在暖米色纸面背景。主色为${lockedColorCn}，面料为${primaryFabric.name}，${eightFields.structure}，${eightFields.collar}，${eightFields.lengthRatio}，${eightFields.easeAllowance}。${styleCue || "遵循克制海派风格，无多余装饰"}，商业柔光棚拍。`,
       midjourneyPromptEn: `${
         ctx.isQipaoOvercoat
           ? "Haipai Neo-Chinese cropped jacket designed to layer over a qipao"
           : mode === "uniform"
           ? "Haipai coordinated corporate uniform collection"
           : "Haipai Neo-Chinese tailored jacket"
-      }, front and back flatlay on warm rice paper background, strictly in ${lockedColorEn}, structured soft drape fabric, clean silhouette, soft studio light --ar 4:3 --v 6.1`,
+      }, front and back flatlay on warm rice paper background, strictly in ${lockedColorEn}, structured soft drape fabric, ${styleCue || "clean silhouette"}, soft studio light --ar 4:3 --v 6.1`,
       negativePrompt: `满身大红大花, 亮片网纱, 老气刺绣, ${taboos}`,
       cameraLightingSpec: "85mm 平视商业棚拍 | 柔和双侧漫射光",
       imageUrl: firstDir?.referenceImageUrl || "/cases/shangfu/image4.jpeg",
@@ -470,8 +518,8 @@ export function buildVisualSlots(params: {
       titleCn: "领口 · 袖型 · 工艺细节",
       titleEn: "CRAFT DETAILS",
       subLabel: `${eightFields.collar.slice(0, 22)}`,
-      seedreamPromptCn: `${eightFields.category}局部工艺微距三联图（主色${lockedColorCn}）：1. ${eightFields.collar}；2. ${eightFields.easeAllowance}（直筒袖与肩袖顺滑走线）；3. ${eightFields.patternCraft}。细节工整清晰。`,
-      midjourneyPromptEn: `Close-up tailoring craftsmanship triptych strictly in ${lockedColorEn}: refined collar edge, relaxed flattering sleeve armhole, subtle tone-on-tone jacquard detail --ar 4:3 --v 6.1`,
+      seedreamPromptCn: `${eightFields.category}局部工艺微距三联图（主色${lockedColorCn}）：1. ${eightFields.collar}；2. ${eightFields.easeAllowance}（直筒袖与肩袖顺滑走线）；3. ${styleCue || eightFields.patternCraft}。细节工整清晰。`,
+      midjourneyPromptEn: `Close-up tailoring craftsmanship triptych strictly in ${lockedColorEn}: refined collar edge, relaxed flattering sleeve armhole, ${styleCue || "subtle tone-on-tone jacquard detail"} --ar 4:3 --v 6.1`,
       negativePrompt: "线头毛糙, 泡泡袖, 紧身短袖, 廉价亮片",
       cameraLightingSpec: "100mm 微距 f/5.6 | 45° 侧逆光",
       imageUrl:
@@ -487,8 +535,8 @@ export function buildVisualSlots(params: {
       titleCn: "面料肌理与色卡",
       titleEn: "FABRIC SWATCH",
       subLabel: `${primaryFabric.name} · ${lockedColorCn}`,
-      seedreamPromptCn: `高定面料色卡微距摄影：严格呈现${lockedColorCn}的${primaryFabric.name}，左侧展示挺而不硬的自然垂坠折痕，右侧放大呈现同色系克制暗纹经纬肌理，D65标准显色光。`,
-      midjourneyPromptEn: `Macro textile swatch flatlay strictly in ${lockedColorEn}, ${primaryFabric.composition}, structured soft drape folds and subtle tone-on-tone jacquard weave close-up, D65 studio light --ar 4:3 --v 6.1`,
+      seedreamPromptCn: `高定面料色卡微距摄影：严格呈现${lockedColorCn}的${primaryFabric.name}，左侧展示挺而不硬的自然垂坠折痕，右侧放大呈现${styleCue || "同色系克制暗纹经纬肌理"}，D65标准显色光。`,
+      midjourneyPromptEn: `Macro textile swatch flatlay strictly in ${lockedColorEn}, ${primaryFabric.composition}, structured soft drape folds and ${styleCue || "subtle tone-on-tone jacquard weave close-up"}, D65 studio light --ar 4:3 --v 6.1`,
       negativePrompt: "刺眼反光, 大面积明花印花, 色偏",
       cameraLightingSpec: "垂直俯拍 | D65 标准显色光源",
       imageUrl:
@@ -516,12 +564,12 @@ export function buildVisualSlots(params: {
           : mode === "uniform"
           ? `现代上海金融与商务空间内的团队群像，身穿统一${lockedColorCn}海派同源职业装，姿态专业得体`
           : `气质儒雅的客户在目标场合穿着${lockedColorCn}${primaryFabric.name}海派定制${primaryPattern.category}，穿着舒展松弛`
-      }，自然柔和光影，真实商业人像。`,
+      }，${styleCue ? styleCue + "，" : ""}自然柔和光影，真实商业人像。`,
       midjourneyPromptEn: `${
         ctx.isQipaoOvercoat || ctx.isWeddingMom
           ? `Graceful 52-year-old Chinese mother at an upscale hotel wedding wearing a ${lockedColorEn} tailored Haipai cropped jacket layered over a qipao, flattering relaxed sleeves, modern restrained elegance`
           : `Editorial portrait in modern Shanghai wearing a tailored ${lockedColorEn} Haipai bespoke garment, comfortable drape`
-      }, natural soft lighting --ar 3:4 --v 6.1`,
+      }, ${styleCue ? styleCue + ", " : ""}natural soft lighting --ar 3:4 --v 6.1`,
       negativePrompt: `紧绷勒肉, 显胖短袖, 满身金花亮片, ${taboos}`,
       cameraLightingSpec: "50mm 人像定焦 f/2.8 | 自然环境漫射光",
       imageUrl:

@@ -9,14 +9,15 @@ const fields: [keyof EightFieldTranslation, string][] = [
 ];
 
 function capture(pkg: LiangYiPlanPackage): PlanSnapshot {
-  const { selectedDirectionId, proposalTitle, feasibilityAlerts, handoffItems, uniformTiers } = pkg.proposal;
+  const { selectedDirectionId, proposalTitle, feasibilityAlerts, handoffItems, uniformTiers, themeConcept, stylePositioning, designHighlights } = pkg.proposal;
   const { directionConfirmed, selectedPatternIds, selectedFabricIds, selectedCraftIds } = pkg.ledger;
   const pending = pendingAsks(pkg);
   return {
-    proposal: { selectedDirectionId, proposalTitle, feasibilityAlerts, handoffItems, uniformTiers },
-    directions: pkg.proposal.directions.map(({ id, tag, title, patternId, fabricId, craftId, fabricSuggestion,
-      garmentSummary, collarAndCraftDiff, sheetLengthRatio, commandEdits }) => ({
-      id, tag, title, patternId, fabricId, craftId, fabricSuggestion, garmentSummary, collarAndCraftDiff, sheetLengthRatio, commandEdits,
+    proposal: { selectedDirectionId, proposalTitle, feasibilityAlerts, handoffItems, uniformTiers, themeConcept, stylePositioning, designHighlights },
+    directions: pkg.proposal.directions.map(({ id, tag, title, styleVisualCue, patternId, fabricId, craftId, fabricSuggestion,
+      garmentSummary, collarAndCraftDiff, sheetLengthRatio, commandEdits, bullets, positioning, restraintNote, suitableFor, swatches }) => ({
+      id, tag, title, styleVisualCue, patternId, fabricId, craftId, fabricSuggestion, garmentSummary, collarAndCraftDiff, sheetLengthRatio, commandEdits,
+      bullets, positioning, restraintNote, suitableFor, swatches,
     })),
     assets: { directionConfirmed, selectedPatternIds, selectedFabricIds, selectedCraftIds },
     eightFields: pkg.eightFields, requirements: pkg.requirements, followUpQuestions: pkg.followUpQuestions,
@@ -94,7 +95,7 @@ export function applyPlanSnapshot(pkg: LiangYiPlanPackage, s: PlanSnapshot): Lia
   return { ...pkg, eightFields: s.eightFields, requirements: s.requirements, followUpQuestions: s.followUpQuestions,
     planParagraphIndices: s.paragraphIndices,
     proposal: { ...pkg.proposal, ...s.proposal, directions: s.directions.map(d => ({
-      ...pkg.proposal.directions.find(current => current.id === d.id)!, commandEdits: undefined, sheetLengthRatio: undefined, craftId: undefined, ...d,
+      ...pkg.proposal.directions.find(current => current.id === d.id)!, commandEdits: undefined, sheetLengthRatio: undefined, craftId: undefined, styleVisualCue: undefined, ...d,
     })) },
     ledger: { ...pkg.ledger, ...s.assets, directionConfirmed: s.assets.directionConfirmed,
       projectName: pkg.ledger.projectName === pkg.proposal.proposalTitle ? s.proposal.proposalTitle : pkg.ledger.projectName },

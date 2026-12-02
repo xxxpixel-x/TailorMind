@@ -117,6 +117,7 @@ export default function Screen2Directions({
             </div>
             <div className="lm">
               <h3>{dir.title}</h3>
+              {dir.bullets[0] && <span className="tg" title={dir.bullets.join("；")}>{dir.bullets[0]}</span>}
             </div>
             {dir.swatches.length > 0 && (
               <div className="swatches-row" aria-label="主辅色卡">
