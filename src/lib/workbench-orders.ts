@@ -34,7 +34,12 @@ export function orderShortCode(pkg: LiangYiPlanPackage) {
 export function orderTitle(pkg: LiangYiPlanPackage) {
   const preset = DEMO_PRESET_PROMPTS.find(p => p.promptText === pkg.customerParagraphs[0]);
   if (preset && preset !== DEMO_PRESET_PROMPTS[0]) return preset.title;
-  return pkg.proposal.clientShortLabel || pkg.ledger.projectName;
+  const base = pkg.proposal.clientShortLabel || pkg.ledger.projectName;
+  const client = pkg.ledger.clientOrOrgName?.trim();
+  if (client && !["定制客户", "意向团装企业", "未具名客户"].includes(client) && base.startsWith("个人定制 · ")) {
+    return client + " · " + base.slice("个人定制 · ".length);
+  }
+  return base;
 }
 
 export function ledgerStatus(pkg: LiangYiPlanPackage) {
@@ -203,9 +208,12 @@ function applyDirection(pkg: LiangYiPlanPackage, dir: DesignDirectionOption): Li
   const collar = dir.styleVisualCue ? pkg.eightFields.collar : dir.id === "modern" && pkg.eightFields.category.includes("旗袍")
     ? "无扣交领，完全避开旗袍立领"
     : previous?.id !== dir.id && /领/.test(dir.collarAndCraftDiff) ? dir.collarAndCraftDiff : pkg.eightFields.collar;
+  const patternCraft = !dir.styleVisualCue && dir.collarAndCraftDiff === collar
+    ? pkg.eightFields.patternCraft
+    : dir.collarAndCraftDiff;
   return withVerification({
     ...pkg,
-    eightFields: { ...pkg.eightFields, collar, fabric: dir.fabricSuggestion, patternCraft: dir.collarAndCraftDiff,
+    eightFields: { ...pkg.eightFields, collar, fabric: dir.fabricSuggestion, patternCraft,
       ...(dir.sheetLengthRatio && { lengthRatio: dir.sheetLengthRatio }),
       ...(dir.commandEdits?.patternId && { structure: dir.garmentSummary }) },
     proposal: { ...pkg.proposal, selectedDirectionId: dir.id, proposalTitle: dir.title,

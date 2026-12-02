@@ -24,6 +24,7 @@ interface Props {
   onOpenDirections: () => void;
   onOpenTechPack: () => void;
   onOpenVisualBoard: () => void;
+  askFocus?: { id?: string; seq: number } | null;
 }
 
 interface QuickAction {
@@ -47,6 +48,7 @@ export default function AgentPanel({
   onOpenDirections,
   onOpenTechPack,
   onOpenVisualBoard,
+  askFocus,
 }: Props) {
   const history = pkg.commandHistory ?? [];
   const hasChat = !!(history.length || sending);
@@ -55,12 +57,41 @@ export default function AgentPanel({
   const [showAsks, setShowAsks] = useState(step === 1);
   const [showAllActions, setShowAllActions] = useState(false);
   const [command, setCommand] = useState("");
+  const [focusedAskId, setFocusedAskId] = useState<string | null>(null);
+  const lastFocusSeq = useRef(askFocus?.seq ?? 0);
+  const lastScrolledSeq = useRef(askFocus?.seq ?? 0);
   const body = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setShowAsks(step === 1 && !hasChat);
     if (hasChat) setShowInsights(false);
   }, [step, hasChat]);
+
+  useEffect(() => {
+    if (!askFocus || askFocus.seq === lastFocusSeq.current) return;
+    lastFocusSeq.current = askFocus.seq;
+    setShowAsks(true);
+  }, [askFocus]);
+
+  useEffect(() => {
+    if (!askFocus || !showAsks || askFocus.seq === lastScrolledSeq.current) return;
+    lastScrolledSeq.current = askFocus.seq;
+    const targetId = askFocus.id;
+    if (targetId) setFocusedAskId(targetId);
+    const frame = requestAnimationFrame(() => {
+      const el = targetId
+        ? document.getElementById(`ask-${targetId}`)
+        : body.current?.querySelector(".ask");
+      el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+    const timer = targetId
+      ? window.setTimeout(() => setFocusedAskId(cur => (cur === targetId ? null : cur)), 1600)
+      : undefined;
+    return () => {
+      cancelAnimationFrame(frame);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [askFocus, showAsks]);
 
   useEffect(() => {
     if (hasChat && body.current) body.current.scrollTop = body.current.scrollHeight;
@@ -70,6 +101,7 @@ export default function AgentPanel({
   const activeDir = currentDirection(pkg) || pkg.proposal.directions[0];
   const activeFabric = activeDir ? FABRIC_KB.find(f => f.id === activeDir.fabricId) : undefined;
   const master = pkg.proposal.handoffItems.filter(item => item.owner === "制版师");
+  const designerReqs = pkg.requirements.filter(r => r.needsDesignerApproval);
   const traces = pkg.toolTraces;
   const totalMs = traces.length > 0 && traces.every(t => t.durationMs != null)
     ? traces.reduce((n, t) => n + (t.durationMs ?? 0), 0) : null;
@@ -106,7 +138,8 @@ export default function AgentPanel({
     onCommand(text.trim());
   }
 
-  // 根据当前步骤动态呈现最高频的 3 个一键快捷动作（参考图青瓷胶囊动线）
+  // 根据当前步骤与业务类型动态呈现最高频的 3 个一键快捷动作（团装不显示私定袖长指令）
+  const hasStyleIntensity = pkg.proposal.directions.some(d => d.styleVisualCue);
   const quickActions: QuickAction[] = useMemo(() => {
     if (step === 1) {
       return [
@@ -122,13 +155,28 @@ export default function AgentPanel({
         { label: "说明选料依据", kind: "command", run: () => send("说明选料依据") },
       ];
     }
+    if (pkg.mode === "uniform") {
+      const altDir = activeDir?.id === "classic" ? "换有亮点的方向" : "换更稳妥的方向";
+      return [
+        { label: "说明选料依据", kind: "command", run: () => send("说明选料依据") },
+        { label: altDir, kind: "command", run: () => send(altDir) },
+        { label: "查看版房工艺单", kind: "nav", run: onOpenTechPack },
+      ];
+    }
+    if (hasStyleIntensity) {
+      return [
+        { label: "风格再浓一点", kind: "command", run: () => send("风格再浓一点") },
+        { label: "风格更淡一点", kind: "command", run: () => send("风格更淡一点") },
+        { label: "查看版房工艺单", kind: "nav", run: onOpenTechPack },
+      ];
+    }
     return [
       { label: "B 方向改九分袖", kind: "command", run: () => send("B方向改九分袖") },
       { label: "查看版房工艺单", kind: "nav", run: onOpenTechPack },
       { label: "换更年轻的方向", kind: "command", run: () => send("换更年轻的方向") },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, busy]);
+  }, [step, busy, pkg.mode, activeDir?.id, hasStyleIntensity]);
 
   return (
     <aside className="agent no-print" aria-label="衣语助手面板">
@@ -174,9 +222,10 @@ export default function AgentPanel({
               <ul className="ag-insight-list">
                 {bodyBullets.map((line, i) => <li key={i}>{line}</li>)}
               </ul>
-              {master.length > 0 && (
+              {(master.length > 0 || designerReqs.length > 0) && (
                 <div className="ag-insight-foot">
-                  <span className="chip o">交制版师核准 · {master.length} 项</span>
+                  {master.length > 0 && <span className="chip o">交制版师核准 · {master.length} 项</span>}
+                  {designerReqs.length > 0 && <span className="chip o">交设计师核准 · {designerReqs.length} 项</span>}
                 </div>
               )}
             </section>
@@ -220,7 +269,7 @@ export default function AgentPanel({
             {showAsks && (
               <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
                 {asks.questions.map(({ question: q, req: source }) => (
-                  <div className="ask" key={q.id}>
+                  <div className={`ask ${focusedAskId === q.id ? "ask-focus" : ""}`} id={`ask-${q.id}`} key={q.id}>
                     <div className="k">
                       <span title={q.whyItMatters}>
                         {source ? `需求 Nº ${String(source.index).padStart(2, "0")}` : "面谈追问"}
@@ -233,7 +282,7 @@ export default function AgentPanel({
                   </div>
                 ))}
                 {asks.reqs.map(r => (
-                  <div className="ask" key={r.id}>
+                  <div className={`ask ${focusedAskId === r.id ? "ask-focus" : ""}`} id={`ask-${r.id}`} key={r.id}>
                     <div className="k"><span>需求 Nº {String(r.index).padStart(2, "0")}</span><em>待追问</em></div>
                     <div className="t">{r.rawPhrase}</div>
                   </div>

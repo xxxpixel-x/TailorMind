@@ -388,7 +388,7 @@ export default function CraftKnowledgeGraphView({ pkg, onInspectAsset }: Props) 
       </div>
 
       {/* 主体双栏工作台：左制图画布 + 右实时档案/校验台 */}
-      <div className="kg2-workspace">
+      <div className={`kg2-workspace ${mode === "sandbox" ? "is-sandbox" : ""}`}>
         {/* 左侧：海派版房点阵制图画布 */}
         <section className="panel kg2-stage" aria-label="海派工艺关系制图画布">
           <div className="kg2-stage-head">

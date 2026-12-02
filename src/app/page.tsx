@@ -28,7 +28,7 @@ import { ASSET_BY_ID } from "@/lib/asset-catalog";
 import { STYLE_EXPLORE_OPTION } from "@/data/kb-style-lexicon";
 import { assetConflicts } from "@/lib/workbench-evidence";
 import type { BusinessLedger, BusinessMode, DesignDirectionOption, FollowUpQuestion, InterviewPhoto, InterviewTurn, LiangYiPlanPackage } from "@/lib/types";
-import { groupClients, type ClientProfile } from "@/lib/workbench-clients";
+import { groupClients, profileDetails, type ClientProfile } from "@/lib/workbench-clients";
 import { archivePhotos, clearPhotoLibrary, PHOTO_LIMIT, photoDataUrl } from "@/lib/workbench-photos";
 import { planVersions } from "@/lib/workbench-versions";
 
@@ -54,6 +54,12 @@ interface AnalysisOptions {
   customer?: Pick<ClientProfile, "key" | "name">;
 }
 
+function inferQuickMode(text: string): BusinessMode {
+  return /团装|职业装|职业服|制服|工作服|套号|员工|工装|企业(?:形象|统一|定制)|(?:银行|医院|学校|酒店|集团|公司).{0,16}(?:做|定制|职业|制服|工装|西装|套|高管|柜员|员工)|\d+\s*(?:名|位|个)?(?:员工|人)/.test(text)
+    ? "uniform"
+    : "bespoke";
+}
+
 function withInitialVersion(pkg: LiangYiPlanPackage) {
   return { ...pkg, versions: planVersions(pkg) };
 }
@@ -72,12 +78,13 @@ export default function LiangYiWorkbench() {
   const [collapsed, setCollapsed] = useState(false);
   const [agentOpen, setAgentOpen] = useState(true);
   const [mobilePanel, setMobilePanel] = useState<"nav" | "agent" | null>(null);
+  const [askFocus, setAskFocus] = useState<{ id?: string; seq: number } | null>(null);
   const [toast, setToast] = useState<{ text: string; actionLabel?: string; onAction?: () => void } | null>(null);
   const toastTimer = useRef<number | null>(null);
   const showToast = useCallback((text: string, action?: { label: string; run: () => void }) => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     setToast({ text, actionLabel: action?.label, onAction: action?.run });
-    toastTimer.current = window.setTimeout(() => setToast(null), 4200);
+    toastTimer.current = window.setTimeout(() => setToast(null), action ? 7500 : 4200);
   }, []);
   const [newText, setNewText] = useState("");
   const [newMode, setNewMode] = useState<BusinessMode>("bespoke");
@@ -231,9 +238,24 @@ export default function LiangYiWorkbench() {
     }
   }, []);
 
+  const focusAsk = useCallback((askId?: string) => {
+    if (typeof window !== "undefined" && window.innerWidth <= 940) {
+      setMobilePanel("agent");
+    } else {
+      setAgentOpen(true);
+    }
+    setAskFocus(prev => ({ id: askId, seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
+
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { setModal(null); setDetail(null); setInspectId(null); setMobilePanel(null); return; }
+      if (event.key === "Escape") {
+        if (inspectId) { setInspectId(null); return; }
+        if (detail) { setDetail(null); return; }
+        if (modal) { setModal(null); return; }
+        setMobilePanel(null);
+        return;
+      }
       if (modal || detail || inspectId || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
       if ((event.target as HTMLElement)?.closest("input,textarea,select,[contenteditable=true]")) return;
       const k = event.key.toLowerCase();
@@ -338,8 +360,14 @@ export default function LiangYiWorkbench() {
   function appendInterview(text: string, question?: FollowUpQuestion, photos?: InterviewPhoto[]) {
     if (!runOrder) return;
     const paragraph = question ? formatFollowUpAnswer(question, text) : text;
+    const goDirections = text === STYLE_EXPLORE_OPTION;
+    const targetOrder = runOrder;
     void analyze(runOrder.mode, [...runOrder.customerParagraphs, paragraph], runOrder, { action: question ? "回答追问" : "补录客户原话",
-      input: { text, at: new Date().toISOString() }, photos });
+      input: { text, at: new Date().toISOString() }, photos }).then(() => {
+      if (goDirections) {
+        showToast("已按三种浓度生成三个方向，可看图挑选", { label: "去选方向", run: () => openOrder(targetOrder, 2) });
+      }
+    });
   }
 
   async function sendCommand(text: string) {
@@ -407,6 +435,16 @@ export default function LiangYiWorkbench() {
 
   const inspectedAsset = inspectId ? ASSET_BY_ID.get(inspectId) : undefined;
   const inspectedConflicts = inspectedAsset ? assetConflicts(inspectedAsset, pkg) : undefined;
+  const newCustomerNotes = useMemo(() => {
+    if (!newCustomer) return undefined;
+    const match = clients.find(c => c.key === newCustomer.key);
+    if (!match) return undefined;
+    const d = profileDetails(match);
+    return [
+      ...d.body.slice(0, 2).map(x => x.text),
+      ...d.avoid.slice(0, 2).map(x => `忌：${x.text}`),
+    ];
+  }, [newCustomer, clients]);
 
   const showAgentColumn = view === "order" && agentOpen;
 
@@ -424,8 +462,8 @@ export default function LiangYiWorkbench() {
           {error && <div className="notice no-print" role="alert">{error}<button aria-label="关闭提示" onClick={() => setError("")}><X /></button></div>}
           <div className="view on" key={view === "order" ? pkg.ledger.ledgerNo + step : view}>
             {view === "home" && <WorkbenchHome orders={orders} busy={busy} onOrder={openOrder} onAnswer={answer} onNew={() => navigate("new")}
-              onQuickStart={(text) => startInterview("bespoke", text)} onLedger={() => navigate("ledger")} onAssets={() => navigate("assets")} />}
-            {view === "new" && <NewInterview text={newText} mode={newMode} customer={newCustomer} busy={busy} onText={setNewText} onMode={setNewMode}
+              onQuickStart={(text) => startInterview(inferQuickMode(text), text)} onLedger={() => navigate("ledger")} onAssets={() => navigate("assets")} />}
+            {view === "new" && <NewInterview text={newText} mode={newMode} customer={newCustomer} customerNotes={newCustomerNotes} busy={busy} onText={setNewText} onMode={setNewMode}
               onClearCustomer={() => setNewCustomer(undefined)} onBackToClients={() => navigate("clients")}
               onBoundary={() => openSettings("boundaries", "新建面谈")} onSubmit={(text, photos) => startInterview(newMode, text, photos, newCustomer)}
               onPreset={preset => { setNewMode(preset.mode); setNewText(preset.promptText); }} />}
@@ -451,12 +489,19 @@ export default function LiangYiWorkbench() {
               {step === 1 && <Screen1Interview pkg={pkg} draftInput={drafts[pkg.ledger.ledgerNo] || ""}
                 onDraftInputChange={value => setDrafts(prev => ({ ...prev, [pkg.ledger.ledgerNo]: value }))}
                 onSubmitAppend={(text, photos) => analyze(pkg.mode, [...pkg.customerParagraphs, text], pkg, { photos })}
-                onEditRequirement={(id, patch) => updateCurrent(p => editRequirement(p, id, patch))}
-                onAddManualRequirement={(raw, how) => updateCurrent(p => addRequirement(p, raw, how))}
+                onEditRequirement={(id, patch) => {
+                  updateCurrent(p => editRequirement(p, id, patch));
+                  if (patch.solutionAction !== undefined) showToast("落实做法已更新");
+                }}
+                onAddManualRequirement={(raw, how) => {
+                  updateCurrent(p => addRequirement(p, raw, how));
+                  showToast("已补记该条需求");
+                }}
                 onOpenThread={pkg.interviewTurns?.length ? () => {
                   setSession({ mode: pkg.mode, orderNo: pkg.ledger.ledgerNo, startedAt: pkg.interviewTurns![0].at });
                   navigate("new-run");
                 } : undefined}
+                onFocusAsk={focusAsk}
                 onInspectAsset={setInspectId} onGoToDirections={() => navigate("order", 2, false, true)} isLoading={busy} />}
               {step === 2 && <Screen2Directions pkg={pkg} modelSettings={settings}
                 changed={pkg.commandHistory?.find(t => t.id === highlightId && t.kind === "modify" && !t.undone)}
@@ -491,7 +536,7 @@ export default function LiangYiWorkbench() {
                   exportFullWorkbookXlsx(archived); updateCurrent(() => archived);
                   showToast("已归档并导出 6 表 Excel 台账");
                 }}
-                onInspectAsset={setInspectId} onInspectDetail={inspectDetail} onOpenVisualPrompts={() => setModal("visual")} />}
+                onInspectAsset={setInspectId} onInspectDetail={inspectDetail} onOpenVisualPrompts={() => setModal("visual")} onNotify={showToast} />}
             </>}
           </div>
           {toast && (
@@ -508,6 +553,7 @@ export default function LiangYiWorkbench() {
           )}
         </main>
         {view === "order" && <AgentPanel key={pkg.ledger.ledgerNo} pkg={pkg} step={step} busy={busy} sending={sending?.no === pkg.ledger.ledgerNo ? sending.text : undefined}
+          askFocus={askFocus}
           onCommand={sendCommand} onUndo={id => { updateCurrent(p => undoOrderCommand(p, id)); setHighlightId(""); showToast("已撤销该条指令修改"); }}
           onDirection={id => showOrderItem(2, "direction-" + id)} onRequirement={id => showOrderItem(1, "req-" + id)}
           onOpenDirections={() => navigate("order", 2, false, true)}
@@ -517,16 +563,17 @@ export default function LiangYiWorkbench() {
         {mobilePanel && <button className="panel-scrim no-print" aria-label="关闭侧面板" onClick={() => setMobilePanel(null)} />}
       </div>
     </div>
-    {detail && <GarmentDetailInspectorModal open pkg={pkg} direction={detail.dir} initialZone={detail.zone ?? null}
-      onClose={() => setDetail(null)} onInspectAsset={id => { setDetail(null); setInspectId(id); }} />}
+    {detail && <GarmentDetailInspectorModal open pkg={pkg} direction={detail.dir} initialZone={detail.zone ?? null} suspended={Boolean(inspectId)}
+      onClose={() => setDetail(null)} onInspectAsset={id => setInspectId(id)} />}
     <AssetInspectorDrawer assetId={inspectId} inAssetLibrary={view === "assets"}
       orderLabel={`${orderTitle(pkg)} (${orderShortCode(pkg)})`} conflicts={inspectedConflicts}
-      onClose={() => setInspectId(null)} onOpenFullKb={() => navigate("assets")}
-      onApplyCase={c => { setInspectId(null); navigate("new"); setNewText(c.customerRawQuote); setNewMode(c.mode); }} />
+      onClose={() => setInspectId(null)} onOpenFullKb={() => { setDetail(null); navigate("assets"); }}
+      onApplyCase={c => { setInspectId(null); setDetail(null); navigate("new"); setNewText(c.customerRawQuote); setNewMode(c.mode); }} />
     {modal === "visual" && <div className="visual-backdrop no-print" onClick={() => setModal(null)}>
       <section role="dialog" aria-modal="true" aria-label="四分镜绘图提示词" className="visual-dialog" onClick={e => e.stopPropagation()}>
         <button className="visual-close" onClick={() => setModal(null)} aria-label="关闭视觉需求包"><X size={18} /></button>
         <Tab4VisualStudio pkg={pkg} modelSettings={settings} onOpenModelConfig={() => openSettings("image", "当前订单")}
+          onNotify={showToast}
           onUpdateSlot={(id, patch) => updateCurrent(p => ({ ...p, visualSlots: p.visualSlots.map(s => s.slotId === id ? { ...s, ...patch } : s) }))} />
       </section></div>}
   </>;

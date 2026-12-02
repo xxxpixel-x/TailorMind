@@ -216,6 +216,7 @@
 :where(.workbench) .risk.w i{background:var(--wb-wine);color:var(--wb-sheet)}
 :where(.workbench) .risk b{font-weight:500;color:var(--wb-ink)}
 :where(.workbench) .who3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+:where(.workbench) .who3.who4{grid-template-columns:repeat(2,minmax(0,1fr))}
 :where(.workbench) .who3 .f dd{font-size:13px}
 
 /* 资产库 */
@@ -284,7 +285,8 @@
 :where(.workbench) .ag-asset-link:hover{background:var(--wb-jade-soft);color:var(--wb-jade-dark)}
 :where(.workbench) .ag-lb{display:flex;justify-content:space-between;align-items:center;padding:4px 4px 0;font-size:12px;color:var(--wb-faint)}
 :where(.workbench) .ag-lb em{font-style:normal;font-family:var(--wb-num);font-size:15px;color:var(--wb-wine)}
-:where(.workbench) .ask{padding:13px 15px;border-radius:15px;background:var(--wb-card);box-shadow:0 0 0 1px var(--wb-edge),var(--wb-sh1)}
+:where(.workbench) .ask{padding:13px 15px;border-radius:15px;background:var(--wb-card);box-shadow:0 0 0 1px var(--wb-edge),var(--wb-sh1);transition:box-shadow .25s}
+:where(.workbench) .ask.ask-focus{box-shadow:0 0 0 1.5px var(--wb-wine),var(--wb-sh2)}
 :where(.workbench) .ask .k{display:flex;justify-content:space-between;font-size:11.5px;color:var(--wb-faint)}
 :where(.workbench) .ask .k em{font-style:normal;color:var(--wb-wine);font-weight:500}
 :where(.workbench) .ask .t{margin-top:5px;font-family:var(--wb-serif);font-size:14.5px;line-height:1.55;color:var(--wb-ink)}
@@ -775,7 +777,7 @@
   .workbench .sheet h2 { font-size: 22px; }
   .workbench .sheet .ref-img { width: 60px; }
   .workbench .sheet .seal { margin: 0; padding: 5px; font-size: 13px; }
-  .workbench .sheet .fl, .workbench .who3, .workbench .mt { grid-template-columns: 1fr; }
+  .workbench .sheet .fl, .workbench .who3, .workbench .who3.who4, .workbench .mt { grid-template-columns: 1fr; }
   .workbench .sheet .mt { gap: 6px; }
   .workbench .ltable { overflow-x: auto; }
   .workbench .lrow { min-width: 585px; }
@@ -1227,6 +1229,7 @@
 @media (max-width: 1160px) {
   .workbench .kg2-workspace { grid-template-columns: 1fr; }
   .workbench .kg2-rail { position: static; max-height: none; }
+  .workbench .kg2-workspace.is-sandbox .kg2-rail { order: -1; }
 }
 
 /* ── 版房工艺单 (Tech Pack) ── */
@@ -1384,7 +1387,20 @@
 .workbench .swatch-dots { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .workbench .lchips { gap: 5px; padding: 9px 6px 12px; }
 .workbench .lchips .chip-asset { height: 22px; padding: 0 8px; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
-.workbench .direction-dock { position: sticky; bottom: 16px; z-index: 4; }
+.workbench .direction-dock { position: static; }
+.workbench .notice-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.workbench .notice-btn { height: 30px; padding: 0 11px; white-space: nowrap; flex-shrink: 0; font-size: 12.5px; }
+.workbench .customer-notes { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.workbench .customer-notes .cn-lb { font-size: 11.5px; color: var(--wb-faint); }
+.workbench .emo-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding: 10px 14px; border-radius: 14px; background: var(--wb-card); box-shadow: 0 0 0 1px var(--wb-edge); }
+.workbench .emo-strip-label { font-size: 12px; color: var(--wb-faint); white-space: nowrap; }
+.workbench .emo-strip .chip { height: 26px; font-size: 12.5px; }
+.workbench .review-pill:disabled { opacity: .45; cursor: not-allowed; }
+.workbench .vcompare-selects { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.workbench .vcompare-sel { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--wb-muted); }
+.workbench .vcompare-sel select { height: 30px; padding: 0 10px; border: 1px solid var(--wb-edge); border-radius: 999px; background: var(--wb-card); color: var(--wb-ink); font-size: 12.5px; max-width: 210px; }
+.workbench .vcompare-arrow { color: var(--wb-faint); font-size: 12px; }
+.workbench .vchip.anchored { box-shadow: 0 0 0 1.5px var(--wb-jade), var(--wb-sh1); }
 
 /* Step 03 设计单 & 版房工艺单 & 版本对比 */
 .workbench .sheet-number-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }

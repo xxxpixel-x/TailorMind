@@ -36,15 +36,38 @@ export default function VersionComparison({ pkg, busy, onBack, onRestore }: {
   return <div className="wrap">
     <div className="s3bar">
       <button className="ghost" onClick={onBack}><ArrowLeft />返回设计单</button>
-      <span className="vcompare-hint">点击下方任意两个版本切换对比区间（当前对比：v{old.number} → v{next.number}）</span>
+      <div className="vcompare-selects">
+        <label className="vcompare-sel">
+          <span>基准</span>
+          <select aria-label="基准版本" value={old.number} onChange={e => {
+            const base = Number(e.target.value);
+            setNotice(""); setAnchor(undefined);
+            setPair([base, next.number]);
+          }}>
+            {versions.map(v => <option key={v.number} value={v.number}>v{v.number} · {v.action}</option>)}
+          </select>
+        </label>
+        <span className="vcompare-arrow" aria-hidden="true">→</span>
+        <label className="vcompare-sel">
+          <span>对比</span>
+          <select aria-label="对比版本" value={next.number} onChange={e => {
+            const target = Number(e.target.value);
+            setNotice(""); setAnchor(undefined);
+            setPair([old.number, target]);
+          }}>
+            {versions.map(v => <option key={v.number} value={v.number}>v{v.number} · {v.action}</option>)}
+          </select>
+        </label>
+      </div>
     </div>
-    <div className="vline" role="group" aria-label="依次选择两个版本进行对比">{versions.map((v, i) => <Fragment key={v.number}>
+    <div className="vline" role="group" aria-label="版本时间线">{versions.map((v, i) => <Fragment key={v.number}>
       {i > 0 && <span className="ar" aria-hidden="true">›</span>}
-      <button className={"vchip" + (v === next ? " b" : v === old ? " a" : "")} onClick={() => select(v.number)}
-        aria-pressed={v === old || v === next} title={"选择 v" + v.number + " 参与对比"}>
+      <button className={"vchip" + (v === next ? " b" : v === old ? " a" : "") + (anchor === v.number ? " anchored" : "")} onClick={() => select(v.number)}
+        aria-pressed={v === old || v === next} title={"点击选择 v" + v.number}>
         <b>v{v.number}</b>
         {v === old && <span className="vtag">基准</span>}
         {v === next && <span className="vtag">对比</span>}
+        {anchor === v.number && <span className="vtag">已选起点</span>}
         <span>{shortTime(v.at)} · {v.action}{v === current && " · 最新"}</span>
       </button>
     </Fragment>)}</div>
@@ -59,10 +82,11 @@ export default function VersionComparison({ pkg, busy, onBack, onRestore }: {
         const askChanges = row.key === "asks" ? versions.filter(v =>
           v.number > old.number && v.number <= next.number && v.origins.asks?.number === v.number) : [];
         const sources = askChanges.length ? askChanges : [origin];
+        const showOrigin = next.number - old.number > 1 && sources.length > 0;
         return <div className={"vrow " + (row.changed ? "chg" : "same")} role="row" key={row.key}>
           <span role="rowheader" className="k">{row.label}</span><span role="cell" className="old">{row.old}</span>
-          <span role="cell" className="new">{row.changed ? <>{row.value}<small className="why">{sources.map(v =>
-            "v" + v.number + " · " + v.action).join("；")}</small></> : "—"}</span></div>;
+          <span role="cell" className="new">{row.changed ? <>{row.value}{showOrigin && <small className="why">{sources.map(v =>
+            "v" + v.number + " · " + v.action).join("；")}</small>}</> : "—"}</span></div>;
       })}
       {!rows.length && <p className="empty">{versions.length === 1 ? "暂无历史版本" : "所选版本间无字段变更"}</p>}
     </div><div className="vfoot"><span className="tg">{["只看改动", "全部字段"].map((label, i) =>

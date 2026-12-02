@@ -21,6 +21,7 @@ interface Props {
   modelSettings: ClientModelSettings;
   onUpdateSlot: (slotId: VisualSlotId, patch: Partial<VisualPromptSlot>) => void;
   onOpenModelConfig: () => void;
+  onNotify?: (text: string) => void;
 }
 
 export default function Tab4VisualStudio({
@@ -28,9 +29,11 @@ export default function Tab4VisualStudio({
   modelSettings,
   onUpdateSlot,
   onOpenModelConfig,
+  onNotify,
 }: Props) {
   const [promptLang, setPromptLang] = useState<"cn" | "en">("cn");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [exportedMd, setExportedMd] = useState(false);
   const [renderingSlot, setRenderingSlot] = useState<VisualSlotId | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<VisualPromptSlot | null>(null);
@@ -85,7 +88,7 @@ export default function Tab4VisualStudio({
             视觉企划板
           </h3>
           <p className="mt-0.5 text-xs text-ink-muted">
-            含正背廓形、局部细节、面料色卡与上身效果四分镜，仅作风格参考，实际质感以实物为准
+            四分镜参考，实际以实物色卡为准
           </p>
         </div>
 
@@ -114,11 +117,16 @@ export default function Tab4VisualStudio({
 
           <button
             type="button"
-            onClick={() => exportProposalAndVisualPackMarkdown(pkg)}
+            onClick={() => {
+              exportProposalAndVisualPackMarkdown(pkg);
+              setExportedMd(true);
+              setTimeout(() => setExportedMd(false), 1800);
+              onNotify?.("视觉企划与提示词已导出为 Markdown");
+            }}
             className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-1.5 text-xs font-medium text-paper hover:bg-cinnabar"
           >
-            <Download className="h-3.5 w-3.5" />
-            导出 Markdown
+            {exportedMd ? <Check className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
+            {exportedMd ? "已导出 Markdown" : "导出 Markdown"}
           </button>
         </div>
       </div>
@@ -260,19 +268,24 @@ export default function Tab4VisualStudio({
                   />
                 </div>
 
-                <div className="space-y-1 border-t border-paper-border pt-2 text-[11px] text-ink-muted">
-                  <div className="flex items-center gap-1">
-                    <Camera className="h-3 w-3 text-brocade-dark shrink-0" />
-                    <span className="truncate" title={slot.cameraLightingSpec}>
-                      <strong>镜头布光：</strong>
-                      {slot.cameraLightingSpec}
-                    </span>
+                <details className="border-t border-paper-border pt-2 text-[11px] text-ink-muted">
+                  <summary className="cursor-pointer select-none text-ink-light hover:text-ink">
+                    镜头布光与排除词
+                  </summary>
+                  <div className="mt-2 space-y-1">
+                    <div className="flex items-start gap-1">
+                      <Camera className="mt-0.5 h-3 w-3 text-brocade-dark shrink-0" />
+                      <span>
+                        <strong>镜头布光：</strong>
+                        {slot.cameraLightingSpec}
+                      </span>
+                    </div>
+                    <div>
+                      <strong className="text-cinnabar">负面排除：</strong>
+                      {slot.negativePrompt}
+                    </div>
                   </div>
-                  <div className="truncate" title={slot.negativePrompt}>
-                    <strong className="text-cinnabar">负面排除词：</strong>
-                    {slot.negativePrompt}
-                  </div>
-                </div>
+                </details>
               </div>
             </div>
           );

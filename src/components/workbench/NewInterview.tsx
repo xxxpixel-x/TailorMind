@@ -10,6 +10,7 @@ interface Props {
   mode: BusinessMode;
   busy: boolean;
   customer?: { name: string; key: string };
+  customerNotes?: string[];
   onText: (v: string) => void;
   onMode: (v: BusinessMode) => void;
   onClearCustomer: () => void;
@@ -19,7 +20,7 @@ interface Props {
   onBoundary: () => void;
 }
 
-export default function NewInterview({ text, mode, busy, customer, onText, onMode, onClearCustomer, onBackToClients, onSubmit, onPreset, onBoundary }: Props) {
+export default function NewInterview({ text, mode, busy, customer, customerNotes, onText, onMode, onClearCustomer, onBackToClients, onSubmit, onPreset, onBoundary }: Props) {
   const [presetHint, setPresetHint] = useState("");
   function pickPreset(preset: DemoPresetPrompt) {
     onPreset(preset);
@@ -33,6 +34,12 @@ export default function NewInterview({ text, mode, busy, customer, onText, onMod
         <button type="button" className="ctx-clear" aria-label="切换为新客户" title="取消关联，切换为新客户" onClick={onClearCustomer}><X size={12} />切换新客</button>
       </span>
     </div>}
+    {customer && !!customerNotes?.length && (
+      <div className="customer-notes" aria-label="既往档案参考">
+        <span className="cn-lb">既往参考</span>
+        {customerNotes.map(note => <span key={note} className="chip">{note}</span>)}
+      </div>
+    )}
     <h1>{customer ? customer.name + " · 新建定制" : "记录客户需求"}</h1>
     <InterviewComposer kind="new" draftKey={customer ? "new:" + customer.key : "new"} text={text}
       onText={v => { onText(v); if (!v) setPresetHint(""); }} onSubmit={onSubmit} busy={busy} autoFocus
@@ -42,7 +49,7 @@ export default function NewInterview({ text, mode, busy, customer, onText, onMod
       starters={<>{!customer && <div className="starters" aria-label="快速填入演示案例">{DEMO_PRESET_PROMPTS.map(p => <button type="button" className="starter" key={p.id} disabled={busy}
         onClick={() => pickPreset(p)}>{p.title}<em>{modeLabel(p.mode)}</em></button>)}</div>}
         {presetHint && <p role="status" className="preset-hint">{presetHint}</p>}
-        <p className="bound">照片仅存本机；量体、定稿与报价由人工确认 · <button type="button" onClick={onBoundary}>服务边界</button></p></>} />
+        <p className="bound">量体与报价由人工确认 · <button type="button" onClick={onBoundary}>服务边界</button></p></>} />
     {busy && <p role="status" className="input-notice text-center">正在解析…</p>}
   </div></section>;
 }

@@ -41,8 +41,11 @@ export function useStepProgress(steps: ToolCallTraceStep[] | undefined, playback
   return !playback ? total : progress.key === playback ? Math.min(total, progress.count) : 0;
 }
 
-export function TraceSteps({ steps, shown = steps.length, pending = false }: { steps: ToolCallTraceStep[]; shown?: number; pending?: boolean }) {
-  const [open, setOpen] = useState(true);
+export function TraceSteps({ steps, shown = steps.length, pending = false, defaultOpen = true }: { steps: ToolCallTraceStep[]; shown?: number; pending?: boolean; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => {
+    if (!defaultOpen) setOpen(false);
+  }, [defaultOpen]);
   const active = steps[shown];
   const timed = steps.slice(0, shown);
   const duration = timed.length && timed.every(s => s.durationMs != null) ? timed.reduce((n, s) => n + s.durationMs!, 0) : null;
@@ -81,9 +84,17 @@ export default function InterviewThread({ session, order, shown, running, busy, 
   const keywords = order ? [...new Set([...Object.values(order.sixDimensions).flatMap(d => d.keywords),
     ...order.proposal.lockedHardBadges.map(b => b.label), ...order.requirements.map(r => r.rawPhrase)].filter(Boolean))].slice(0, 6) : [];
   const lastMessage = useRef<HTMLDivElement>(null);
+  const latestEnd = useRef<HTMLDivElement>(null);
+  const latestTurn = turns.at(-1);
+  const latestComplete = !session.pending && !!latestTurn && (session.playback !== latestTurn.at || shown >= latestTurn.steps.length);
   useEffect(() => {
     if (turns.length && session.pending) lastMessage.current?.scrollIntoView({ block: "center" });
   }, [session.pending, turns.length]);
+  useEffect(() => {
+    if (latestComplete && turns.length > 1) {
+      latestEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+  }, [latestComplete, turns.length]);
   function submit(text: string, photos: InterviewPhoto[]) {
     if (!text || busy || running || !order) return;
     const match = asks?.questions.find(({ question }) => question.quickAnswers?.includes(text));
@@ -96,7 +107,6 @@ export default function InterviewThread({ session, order, shown, running, busy, 
     <header className="mhead"><div><span className="crumb">{modeLabel(session.mode)} · {order ? order.ledger.ledgerNo : "新建"}</span><h1>面谈解析 · {interviewTime(session.startedAt)}</h1></div>
       <div className="r">
         <span role="status" className={"status" + (running ? " live" : "") + (running || session.failed ? "" : " settled")}><i />{session.failed ? "解析中断" : running ? "解析中" : "已完成"}</span>
-        {order && !running && !session.failed && <button className="btn-soft thread-open-btn" onClick={() => onOpen(1)}>查看面谈记录<ArrowRight size={14} /></button>}
       </div></header>
     <div className="thread">
       {turns.map((turn, i) => {
@@ -104,7 +114,7 @@ export default function InterviewThread({ session, order, shown, running, busy, 
         const count = latest && session.playback === turn.at ? shown : turn.steps.length;
         const complete = count >= turn.steps.length;
         return <div className="exchange" key={turn.at}>{bubble(turn)}
-          <div className="bot"><TraceSteps steps={turn.steps} shown={count} />
+          <div className="bot"><TraceSteps steps={turn.steps} shown={count} defaultOpen={latest} />
             {complete && <div className="answer"><p>{turn.reply}</p></div>}
             {latest && complete && order && <>
               <div className="qcards">{asks?.questions.map(({ question: q, req }) =>
@@ -113,7 +123,7 @@ export default function InterviewThread({ session, order, shown, running, busy, 
                   <FollowUpOptions question={q} busy={busy} onSelect={a => onAppend(a, q)} /></article>)}</div>
               <div className="mini">{keywords.map(k => <span className="chip" key={k}>{k}</span>)}
                 {!!asks?.count && <span className="chip w">{asks.count} 处待追问</span>}</div>
-              <div className="actions"><button className="btn" onClick={() => onOpen(1)}>查看面谈记录<ArrowRight /></button>
+              <div className="actions" ref={latestEnd}><button className="btn" onClick={() => onOpen(1)}>查看面谈记录<ArrowRight /></button>
                 <button className="ghost" onClick={() => onOpen(2)}>{asks?.count ? "先看设计方向" : "查看设计方向"}</button></div>
               <div className="acts"><button className="ico" aria-label="复制解析结论" onClick={async () => {
                 try { await navigator.clipboard.writeText(turn.reply); setCopyNotice("已复制"); } catch { setCopyNotice("请选中结论文字复制"); }

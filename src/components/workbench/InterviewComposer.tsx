@@ -19,7 +19,7 @@ interface Props {
 }
 
 const labels = {
-  new: ["客户原话", "输入客户口述原话，如场合、身形顾虑、颜色或面料偏好…", "发送原话"],
+  new: ["客户原话", "输入客户原话（场合、身形、风格或偏好）…", "发送原话"],
   thread: ["补充原话或回答追问", "补充说明，或回复上方追问…", "发送补充"],
   record: ["补充客户原话", "补充客户原话…", "更新需求"],
 };
@@ -97,7 +97,7 @@ export default function InterviewComposer({ kind, draftKey, savedPhotos, text, o
         : <textarea ref={inputRef} className="ph" aria-label={label} placeholder={placeholder} value={text} maxLength={1500}
           disabled={kind !== "thread" && busy} onChange={e => onText(e.target.value)} onKeyDown={e => {
             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-            if (kind === "new" ? e.ctrlKey || e.metaKey : !e.shiftKey) { e.preventDefault(); submit(); }
+            if (!e.shiftKey) { e.preventDefault(); submit(); }
           }} />}
       <div className="ctools"><div className="l">{modeSwitch}
         <input ref={file} type="file" hidden multiple accept="image/*" aria-label="选择面谈照片" onChange={e => {
@@ -114,7 +114,7 @@ export default function InterviewComposer({ kind, draftKey, savedPhotos, text, o
         {(photoNotice || working) && <small className="media-notice" role="status">{photoNotice || "正在保存照片…"}</small>}
       </div>
       <div className="ctools-r">
-        {kind === "new" && <span className="send-hint">Ctrl + Enter 发送</span>}
+        {kind === "new" && <span className="send-hint">Enter 发送</span>}
         <button className={kind === "record" ? "btn" : "send" + (!text.trim() || blocked ? " off" : "")}
           aria-label={sendLabel} disabled={blocked || !text.trim()}>{kind === "record" ? <>{busy ? "解析中…" : sendLabel}<ArrowRight /></>
             : busy ? <LoaderCircle className="spin" /> : <ArrowUp />}</button>

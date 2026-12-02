@@ -18,12 +18,66 @@ interface Props {
   onAddManualRequirement: (rawPhrase: string, solutionAction: string) => void;
   onInspectAsset: (id: string) => void;
   onGoToDirections: () => void;
+  onFocusAsk?: (askId?: string) => void;
   onOpenThread?: () => void;
   isLoading: boolean;
 }
 interface HighlightSegment {
   text: string;
   reqIndex?: number;
+}
+
+function findHighlightPos(
+  paragraph: string,
+  span: string,
+  category: RequirementItem["category"],
+  matches: { start: number; end: number }[]
+): number {
+  const overlapsAt = (pos: number) => {
+    const end = pos + span.length;
+    return matches.some((m) => !(end <= m.start || pos >= m.end));
+  };
+
+  if (span.length >= 2) {
+    let from = 0;
+    while (from <= paragraph.length - span.length) {
+      const pos = paragraph.indexOf(span, from);
+      if (pos === -1) return -1;
+      if (!overlapsAt(pos)) return pos;
+      from = pos + 1;
+    }
+    return -1;
+  }
+
+  if (span.length !== 1 || category !== "审美风格") return -1;
+
+  // 单字风格词（如「酷」）跳过「跑酷 / 优酷 / 酷暑 / 酷爱」等非风格词位置，优先命中真实风格语境。
+  let fallbackPos = -1;
+  let from = 0;
+  while (from < paragraph.length) {
+    const pos = paragraph.indexOf(span, from);
+    if (pos === -1) break;
+    from = pos + 1;
+    if (overlapsAt(pos)) continue;
+
+    if (span === "酷") {
+      const prev = pos > 0 ? paragraph[pos - 1] : "";
+      const next = pos + 1 < paragraph.length ? paragraph[pos + 1] : "";
+      if (/[跑优残严冷苛]/.test(prev) || /[爱暑热刑吏似]/.test(next)) continue;
+
+      const beforeWithChar = paragraph.slice(0, pos + 1);
+      const after = paragraph.slice(pos + 1, pos + 3);
+      if (
+        /(?:^|[\s，,、。；;：:！？!?“”「」（）()]|很|挺|真|更|够|非常|特别|比较|看起来|显得|偏|要)酷$/.test(beforeWithChar) ||
+        /^一[点些]/.test(after)
+      ) {
+        return pos;
+      }
+    }
+
+    if (fallbackPos === -1) fallbackPos = pos;
+  }
+  return fallbackPos;
 }
 
 function highlightParagraph(
@@ -34,14 +88,10 @@ function highlightParagraph(
 
   for (const req of requirements) {
     const span = (req.sourceSpan || "").trim();
-    if (span.length < 2) continue;
-    const pos = paragraph.indexOf(span);
+    if (!span) continue;
+    const pos = findHighlightPos(paragraph, span, req.category, matches);
     if (pos === -1) continue;
-    const end = pos + span.length;
-    const overlaps = matches.some((m) => !(end <= m.start || pos >= m.end));
-    if (!overlaps) {
-      matches.push({ start: pos, end, reqIndex: req.index });
-    }
+    matches.push({ start: pos, end: pos + span.length, reqIndex: req.index });
   }
 
   matches.sort((a, b) => a.start - b.start);
@@ -68,7 +118,7 @@ const tone = (s: RequirementStatus) => s === "已落实" ? "j" : s === "推断" 
 const number = (i: number) => String(i).padStart(2, "0");
 
 export default function Screen1Interview({ pkg, draftInput, onDraftInputChange, onSubmitAppend, onEditRequirement,
-  onAddManualRequirement, onInspectAsset, onGoToDirections, onOpenThread, isLoading }: Props) {
+  onAddManualRequirement, onInspectAsset, onGoToDirections, onFocusAsk, onOpenThread, isLoading }: Props) {
   const [hovered, setHovered] = useState<number | null>(null);
   const [edit, setEdit] = useState<{ id: string; text: string } | null>(null);
   const [adding, setAdding] = useState(false);
@@ -110,12 +160,9 @@ export default function Screen1Interview({ pkg, draftInput, onDraftInputChange, 
           </button>
         )}
       </div>
-      <div className="s1-quickbar-actions">
-        <button type="button" className="ghost" onClick={onGoToDirections}>跳过追问，先看方向<ArrowRight size={14} /></button>
-      </div>
     </div>
     <PhotoGallery photos={pkg.photos} />
-    <div className="sec-h"><h2 className="h2">六维解构</h2><span className="meta">点击编号可定位对应需求</span></div>
+    <div className="sec-h"><h2 className="h2">六维解构</h2></div>
     <div className="dims">{dimensionEvidence(pkg).map(d => {
       const pending = d.sources.some(r => st(r) === "待追问");
       return <article className={`dim ${pending ? "w" : ""}`} key={d.key}>
@@ -124,14 +171,20 @@ export default function Screen1Interview({ pkg, draftInput, onDraftInputChange, 
         <div className="v">{d.analysis}</div>
       </article>;
     })}</div>
-    <div className="sec-h"><h2 className="h2">审美与顾虑</h2><span className="meta">核心关注点</span></div>
-    <div className="emo">{emotions.map(e => <article className="em" key={e.quote}><div className="n">{e.title}</div><div className="from">“{e.quote}”</div></article>)}</div>
-    {!emotions.length && <p className="empty panel">暂未提取到明确审美偏好</p>}
+    {emotions.length > 0 && (
+      <div className="emo-strip" aria-label="审美与顾虑">
+        <span className="emo-strip-label">审美与顾虑</span>
+        {emotions.map(e => <span className="chip" key={e.quote} title={`“${e.quote}”`}>{e.title}</span>)}
+      </div>
+    )}
     <div className="sec-h" id="s1-reqs-heading"><h2 className="h2">需求清单</h2><div className="meta">
       {statusOrder.map(s => <span key={s} className={`chip ${tone(s)}`}>{s} {s === "待追问" ? asks.count : requirements.filter(r => st(r) === s).length}</span>)}
       {unhandled.length > 0 && <span className="chip w">漏句 {unhandled.length}</span>}
     </div></div>
-    <div className="panel reqs" aria-busy={isLoading}>{requirements.map(r => <div key={r.id} id={`req-${r.id}`}
+    <div className="panel reqs" aria-busy={isLoading}>{requirements.map(r => {
+      const status = st(r);
+      const matchedAsk = status === "待追问" ? asks.questions.find(({ req }) => req?.id === r.id) : undefined;
+      return <div key={r.id} id={`req-${r.id}`}
       className={`req ${hovered === r.index ? "linked" : ""}`} onMouseEnter={() => setHovered(r.index)} onMouseLeave={() => setHovered(null)}>
       <span className="no">Nº {number(r.index)}</span><span className="said">{r.rawPhrase}</span>
       <div className="how">{edit?.id === r.id
@@ -147,14 +200,30 @@ export default function Screen1Interview({ pkg, draftInput, onDraftInputChange, 
             ? <button key="asset" onClick={() => onInspectAsset(r.ruleOrAssetId!)}>{r.ruleOrAssetId}</button>
             : <span key="asset">{r.ruleOrAssetId}</span>),
           r.customerPick && <span key="pick">客户选：{r.customerPick}</span>,
-          !r.ruleOrAssetId && r.needsDesignerApproval && <span key="unmatched">资产库暂无对应</span>,
+          !r.ruleOrAssetId && r.needsDesignerApproval && r.solutionAction.includes("资产库暂无") && <span key="unmatched">资产库暂无对应</span>,
           r.needsMasterApproval && <span key="master">待制版师核准</span>,
           r.needsDesignerApproval && <span key="designer">待设计师核准</span>,
         ].filter(Boolean).map((node, i) => <Fragment key={i}>{i > 0 && " · "}{node}</Fragment>)}</span></div>
-      <button className={`chip ${tone(st(r))}`} title="切换需求状态" onClick={() => onEditRequirement(r.id, { status: statusOrder[(statusOrder.indexOf(st(r)) + 1) % statusOrder.length] })}>{st(r)}</button>
-    </div>)}
+      <button
+        type="button"
+        className={`chip ${tone(status)}`}
+        title={status === "待追问" ? "点击前往右侧回答追问" : "切换需求状态（已落实 / 推断）"}
+        onClick={() => {
+          if (status === "待追问") {
+            onFocusAsk?.(matchedAsk ? matchedAsk.question.id : r.id);
+          } else {
+            onEditRequirement(r.id, { status: status === "已落实" ? "推断" : "已落实" });
+          }
+        }}
+      >
+        {status}
+      </button>
+    </div>;
+    })}
     {looseQuestions.map(({ question: q }) => <div className="req" key={q.id}><span className="no">—</span><span className="said">{q.question}</span>
-      <span className="how">{q.whyItMatters}</span><span className="chip w">待追问</span></div>)}
+      <span className="how">{q.whyItMatters}</span>
+      <button type="button" className="chip w" title="点击前往右侧回答追问" onClick={() => onFocusAsk?.(q.id)}>待追问</button>
+    </div>)}
     {unhandled.map(c => <div className="req" key={c.clauseIndex}><span className="no">—</span><span className="said">{c.clauseText}</span>
       <span className="how">请继续记录或手工补记做法</span><span className="chip w">未处理</span></div>)}</div>
     {adding ? <form className="manual" onSubmit={e => {
@@ -166,7 +235,7 @@ export default function Screen1Interview({ pkg, draftInput, onDraftInputChange, 
       <button className="opt">添加</button><button className="ghost" type="button" onClick={() => setAdding(false)}>取消</button>
     </form> : <button className="ghost add-req" onClick={() => setAdding(true)}>＋ 补记需求</button>}
     <div className="next">
-      {asks.count > 0 && <span className="next-hint">还有 {asks.count} 项待追问（可先看方向）</span>}
+      {asks.count > 0 && <span className="next-hint">还有 {asks.count} 项待追问</span>}
       <button className="btn" onClick={onGoToDirections}>查看设计方向<ArrowRight /></button>
     </div>
   </div>;

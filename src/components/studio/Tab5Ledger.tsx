@@ -4,7 +4,6 @@ import React from "react";
 import {
   FileSpreadsheet,
   FileText,
-  Printer,
   CheckCircle2,
   ClipboardList,
   History,
@@ -71,14 +70,6 @@ export default function Tab5Ledger({ pkg, onUpdateLedger }: Props) {
             <FileText className="h-3.5 w-3.5 text-ink-muted" />
             方案书 (.md)
           </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-card px-3 py-2 text-xs font-medium text-ink hover:border-ink/40"
-          >
-            <Printer className="h-3.5 w-3.5 text-ink-muted" />
-            打印 PDF
-          </button>
         </div>
       </section>
 
@@ -86,9 +77,9 @@ export default function Tab5Ledger({ pkg, onUpdateLedger }: Props) {
       <section className="rounded-xl border border-paper-border bg-paper p-4">
         <div className="mb-3 flex items-center justify-between text-xs">
           <span className="font-serif font-semibold text-ink">
-            定制进度（点击切换阶段）
+            定制进度
           </span>
-          <span className="text-ink-muted">当前：{WORKFLOW_STAGES[ledger.currentStage - 1]?.name}</span>
+          <span className="text-ink-muted">{WORKFLOW_STAGES[ledger.currentStage - 1]?.name}</span>
         </div>
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
@@ -301,7 +292,7 @@ export default function Tab5Ledger({ pkg, onUpdateLedger }: Props) {
                         : "bg-brocade-light text-brocade-dark"
                     }`}
                   >
-                    {log.actor}
+                    {isHuman ? "顾问" : "衣语"}
                   </span>
                   <div>
                     <div className="font-semibold text-ink">{log.action}</div>

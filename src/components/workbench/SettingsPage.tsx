@@ -8,17 +8,16 @@ const sections = { models: "模型接口", boundaries: "能力边界", data: "�
 type SettingsSection = keyof typeof sections;
 export type SettingsAnchor = SettingsSection | "image";
 const responsibilities = [
-  ["感性语义解构", "衣语", "把口语化审美、体型痛点和企业 VI 需求整理成六维参数与八项设计语言草稿。"],
-  ["存量资产检索", "衣语", "从版型母版、面料、非遗工艺和历史案例中匹配参考。"],
-  ["方案初稿与可行性提示", "衣语", "给出风格定位、适配依据、团装岗位分级和打样试穿重点。"],
-  ["视觉提示词", "衣语", "生成四分镜企划提示词与概念参考图。"],
-  ["台账留痕", "衣语", "记录操作，生成可二次编辑的台账。"],
+  ["需求解构", "", "整理六维参数与八项设计语言草稿"],
+  ["资产检索", "", "匹配版型母版、面料、工艺与案例"],
+  ["方案与校验", "", "生成三方向初稿与工艺禁忌提示"],
+  ["视觉参考", "", "输出四分镜提示词与概念参考图"],
+  ["台账留痕", "", "自动记录改动并导出单据台账"],
 ];
 const handoffs = [
-  ["净体量体与最终制版", "制版师", "完成 CAD 纸样、放码和样衣立裁微调。"],
-  ["实物面料签样", "顾问", "与客户现场核对色卡、触摸面料并签样。"],
-  ["报价、交期与合同", "业务人员", "负责核价、折扣、签约和收款。"],
-  ["下达排产", "业务人员", "原型使用集团静态模拟数据，排产由业务人员办理。"],
+  ["净体量体与制版", "制版师", "实测围度、CAD 纸样与试穿微调"],
+  ["面料色卡签样", "顾问", "现场核对色差、手感并签样"],
+  ["报价与排产", "业务人员", "核价签约及正式下达生产"],
 ];
 
 interface Props {
@@ -46,6 +45,7 @@ export default function SettingsPage({ settings, initialSection, orders, backLab
   const [section, setSection] = useState<SettingsSection>(initialSection === "image" ? "models" : initialSection);
   const [testing, setTesting] = useState(false);
   const [notice, setNotice] = useState("");
+  const [imageNotice, setImageNotice] = useState("");
   const [dataNotice, setDataNotice] = useState("");
   const [resetting, setResetting] = useState(false);
   const attempt = useRef<AbortController | null>(null);
@@ -114,7 +114,8 @@ export default function SettingsPage({ settings, initialSection, orders, backLab
       }
     } finally { if (!controller.signal.aborted) setTesting(false); }
   }
-  function save() { onSave(draft); setNotice("模型配置已保存。"); }
+  function save() { onSave(draft); setNotice("文本模型配置已保存。"); }
+  function saveImage() { onSave(draft); setImageNotice("图像模型配置已保存。"); }
   return <>
     <header className="mhead"><div className="order-head-left">
       <div className="crumb-row">
@@ -127,11 +128,11 @@ export default function SettingsPage({ settings, initialSection, orders, backLab
     </header>
     <div className="wrap"><div className="set" ref={panels}>
       <section className="panel" data-section="models" aria-label="文本模型">
-        <div className="hd2"><div><h3>文本模型</h3><p className="sub">用于需求拆解、方案生成与指令调整</p></div>
+        <div className="hd2"><div><h3>文本模型</h3></div>
           <span className={"chip" + (connected ? " j" : "")}>{connected ? "已连接" : hasKey ? "已配置" : "本地规则模式"}</span></div>
-        <div className="engine"><i className="dot" />{settings.llmApiKey.trim()
-          ? "当前文本模型：" + (currentPreset ? currentPreset.name + " · " : "") + settings.llmModel + "（异常时自动回退本地规则）"
-          : "当前运行本地规则引擎；保存 API Key 后可启用大模型解析"}</div>
+        {settings.llmApiKey.trim() && (
+          <div className="engine"><i className="dot" />{(currentPreset ? currentPreset.name + " · " : "") + settings.llmModel}（异常时自动回退本地规则）</div>
+        )}
         <div className="presets">{LLM_PRESETS.map(p => <button key={p.baseUrl}
           className={"fchip" + (draft.llmBaseUrl === p.baseUrl && draft.llmModel === p.model ? " on" : "")}
           onClick={() => updateText({ llmBaseUrl: p.baseUrl, llmModel: p.model })}>{p.name}</button>)}</div>
@@ -145,17 +146,21 @@ export default function SettingsPage({ settings, initialSection, orders, backLab
           <button className="btn" disabled={testing} onClick={save}>保存</button></div>
       </section>
       <section className="panel" data-section="image" aria-label="图像模型">
-        <div className="hd2"><div><h3>图像模型</h3><p className="sub">用于生成视觉参考图，不作为实物色差与手感依据</p></div><span className="chip">{draft.imgApiKey.trim() ? "已配置" : "未配置"}</span></div>
+        <div className="hd2"><div><h3>图像模型</h3><p className="sub">生成概念参考图</p></div><span className="chip">{draft.imgApiKey.trim() ? "已配置" : "未配置"}</span></div>
         <div className="fields">
-          <ModelField label="接口地址" value={draft.imgBaseUrl} onChange={v => setDraft({ ...draft, imgBaseUrl: v })} />
-          <ModelField label="模型" value={draft.imgModel} onChange={v => setDraft({ ...draft, imgModel: v })} />
-          <ModelField secret label="API Key" hint={draft.imgApiKey.trim() ? "仅存本地" : "未配置时使用案例参考图"} value={draft.imgApiKey} onChange={v => setDraft({ ...draft, imgApiKey: v })} />
-        </div>{imageDirty && <div className="foot2"><button className="btn" disabled={testing} onClick={save}>保存图像配置</button></div>}
+          <ModelField label="接口地址" value={draft.imgBaseUrl} onChange={v => { setImageNotice(""); setDraft({ ...draft, imgBaseUrl: v }); }} />
+          <ModelField label="模型" value={draft.imgModel} onChange={v => { setImageNotice(""); setDraft({ ...draft, imgModel: v }); }} />
+          <ModelField secret label="API Key" hint={draft.imgApiKey.trim() ? "仅存本地" : "未配置时使用案例参考图"} value={draft.imgApiKey} onChange={v => { setImageNotice(""); setDraft({ ...draft, imgApiKey: v }); }} />
+        </div>
+        <div className="foot2">
+          <span role="status">{imageNotice}</span>
+          <button className="btn" disabled={testing || !imageDirty} onClick={saveImage}>保存图像配置</button>
+        </div>
       </section>
-      <section className="panel" data-section="boundaries"><div className="hd2"><div><h3>能力边界</h3><p className="sub">AI 辅助与人工终审分工</p></div></div>
+      <section className="panel" data-section="boundaries"><div className="hd2"><div><h3>能力边界</h3></div></div>
         <div className="bounds">{[responsibilities, handoffs].map((items, i) => <div key={i} className={"bcol " + (i ? "human" : "ai-do")}>
           <h4><i>{i ? "!" : <Check size={13} />}</i>{i ? "人工终审与交付" : "衣语辅助"}</h4>
-          <ul>{items.map(([name, owner, job]) => <li key={name}><b>{name}<span className="chip">{owner}</span></b>{job}</li>)}</ul></div>)}</div>
+          <ul>{items.map(([name, owner, job]) => <li key={name}><b>{name}{owner && <span className="chip">{owner}</span>}</b>{job}</li>)}</ul></div>)}</div>
         <p className="redline"><BookOpen />上报审核仅更新本地台账记录，不接入外部生产系统</p>
       </section>
       <section className="panel" data-section="data"><div className="hd2"><div><h3>本地数据</h3><p className="sub">订单、台账与照片均保存在当前浏览器本地</p></div></div>
@@ -169,7 +174,6 @@ export default function SettingsPage({ settings, initialSection, orders, backLab
             finally { setResetting(false); }
           }}><RotateCcw />恢复演示数据</button>
         </div></div>
-        <p className="sub">语音转写调用浏览器内置识别能力</p>
         {dataNotice && <p className="sub" role="status">{dataNotice}</p>}
       </section>
     </div></div>

@@ -1,6 +1,6 @@
 import { ASSET_BY_ID } from "@/lib/asset-catalog";
 import { assetConflicts } from "@/lib/workbench-evidence";
-import { materialIds, modeLabel, orderTitle } from "@/lib/workbench-orders";
+import { materialIds, modeLabel, orderShortCode, orderTitle } from "@/lib/workbench-orders";
 import { auditTime, shortTime } from "@/lib/workbench-time";
 import type { LiangYiPlanPackage } from "@/lib/types";
 
@@ -15,7 +15,11 @@ function identity(pkg: LiangYiPlanPackage) {
   // 匿名演讲单使用订单和原话中明示的身份。其他匿名订单各自归档。
   const speaker = orderTitle(pkg).match(/([^\s·]+论坛)主旨演讲/);
   if (speaker && /论坛主旨演讲/.test(pkg.customerInput)) return { name: speaker[1] + "主旨演讲人", named: true };
-  return { name: recorded || "未具名客户", named: false };
+  const shortCode = orderShortCode(pkg);
+  const firstCue = pkg.requirements.find(r => r.category === "审美风格" || r.category === "场合礼仪")?.rawPhrase;
+  const baseLabel = recorded === "意向团装企业" || pkg.mode === "uniform" ? "团装企业" : "私定客户";
+  const suffix = firstCue ? `${shortCode} · ${firstCue.slice(0, 8)}` : shortCode;
+  return { name: `${baseLabel} ${suffix}`, named: false };
 }
 
 function interviewDate(pkg: LiangYiPlanPackage) {

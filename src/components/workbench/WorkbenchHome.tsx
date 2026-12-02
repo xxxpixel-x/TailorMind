@@ -62,12 +62,12 @@ export default function WorkbenchHome({ orders, busy, onNew, onQuickStart, onLed
   };
   return <div className="wrap">
     <div className="hello"><div className="date">{now && `${now.getMonth() + 1} 月 ${now.getDate()} 日 · 周${"日一二三四五六"[now.getDay()]}`}</div>
-      <h1>{greeting}，严顾问</h1><p>{open.length} 笔进行中 · {todos.length} 项待确认</p>
+      <h1>{greeting}，严顾问</h1>
     </div>
     <form className="quick quick-form" onSubmit={e => { e.preventDefault(); submitQuick(); }}>
       <input
         aria-label="快速输入客户原话开始面谈"
-        placeholder="直接输入客户原话（如：婚礼母亲酒红外套、遮手臂、不老气），回车即可开始…"
+        placeholder="输入客户原话，回车开始面谈…"
         value={quickInput}
         disabled={busy}
         maxLength={500}
@@ -95,9 +95,11 @@ export default function WorkbenchHome({ orders, busy, onNew, onQuickStart, onLed
     <div className="todos">{(showAll ? todos : todos.slice(0, 4)).map(item => {
       const { pkg, question } = item;
       const reqIndex = question ? questionSource(question, pkg.requirements)?.index : item.reqIndex;
+      const prefix = orderTitle(pkg).split(" · ")[0];
+      const samePrefix = open.filter(o => orderTitle(o).split(" · ")[0] === prefix).length > 1;
       return <article className="todo" key={pkg.ledger.ledgerNo + (question?.id || item.reqIndex || item.label)}>
         <div className="top">
-          <span className="todo-source">{orderTitle(pkg).split(" · ")[0]} · {reqIndex ? `需求 Nº ${String(reqIndex).padStart(2, "0")}` : pkg.ledger.ledgerNo}</span>
+          <span className="todo-source">{prefix}{samePrefix ? ` ${orderShortCode(pkg)}` : ""} · {reqIndex ? `需求 Nº ${String(reqIndex).padStart(2, "0")}` : pkg.ledger.ledgerNo}</span>
           <span className="todo-top-right">
             {question?.quickAnswers?.length ? <button className="todo-link" onClick={() => onOrder(pkg, item.step)}>查看订单<ChevronRight size={13} /></button> : null}
             <span className={`chip ${item.step === 2 ? "" : "w"}`}>{item.label}</span>

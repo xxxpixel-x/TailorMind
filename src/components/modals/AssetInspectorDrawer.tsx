@@ -49,7 +49,7 @@ export default function AssetInspectorDrawer({
   return (
     <div
       onClick={onClose}
-      className="no-print fixed inset-0 z-50 flex justify-end bg-scrim/30"
+      className="no-print fixed inset-0 z-[60] flex justify-end bg-scrim/30"
     >
       <div
         onClick={(e) => e.stopPropagation()}

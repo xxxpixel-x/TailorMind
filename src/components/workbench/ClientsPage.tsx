@@ -47,7 +47,7 @@ export default function ClientsPage({ clients, onOrder, onInterview }: Props) {
             <span><span className={"chip " + (status === "已上报" ? "j" : status === "待上报" ? "w" : "")}>
               {status === "待上报" ? pkg.ledger.reviewStatus : status}</span></span>
             <button className="ghost" onClick={() => onOrder(pkg, status === "已上报" ? 3 : orderStep(pkg))}>打开</button></div>;
-        })}</section><p className="cnote">汇总自历次面谈，量体数据以制版师实测为准</p>
+        })}</section><p className="cnote">量体数据以制版师实测为准</p>
       </div></div> : <p className="empty panel">{query ? "未找到匹配的客户" : "完成面谈后将自动归档客户资料"}</p>}</div>
   </>;
 }

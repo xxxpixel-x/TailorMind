@@ -68,12 +68,14 @@ export default function LedgerPage({ orders, onReport, onOrder, onEdit }: Props)
               <button className="lk" onClick={() => onOrder(pkg, status === "已上报" ? 3 : orderStep(pkg))}>{status === "已上报" ? "查看" : "打开"}</button>
               {status === "待上报" && <button className="go" onClick={() => { onReport(pkg); setExpanded(id); }}>上报审核</button>}
             </span>
-            {open && <div className="trail" role="cell" aria-label="操作留痕">{l.auditLogs.map((log, index) => <Fragment key={log.id}>
-              {index > 0 && <span className="ar" aria-hidden="true">›</span>}
-              <span className={`chip ${log.action === "上报审核" ? "j" : "o"}`} title={log.detail}>
-                {log.timestamp} · {log.actor} · {log.action}</span>
-            </Fragment>)}<div className="trail-actions"><button onClick={() => onOrder(pkg, 3)}>打开设计单</button>
-              <button aria-expanded={editing === id} onClick={() => setEditing(editing === id ? null : id)}>{editing === id ? "收起资料" : "编辑资料与导出"}</button></div>
+            {open && <div className="trail" role="cell" aria-label="操作留痕">
+              {editing !== id && l.auditLogs.map((log, index) => <Fragment key={log.id}>
+                {index > 0 && <span className="ar" aria-hidden="true">›</span>}
+                <span className={`chip ${log.action === "上报审核" ? "j" : "o"}`} title={log.detail}>
+                  {log.timestamp} · {log.actor.includes("人工") ? "顾问" : "衣语"} · {log.action}</span>
+              </Fragment>)}
+              <div className="trail-actions"><button onClick={() => onOrder(pkg, 3)}>打开设计单</button>
+                <button aria-expanded={editing === id} onClick={() => setEditing(editing === id ? null : id)}>{editing === id ? "收起资料" : "编辑资料与导出"}</button></div>
               {editing === id && <div className="ledger-detail"><Tab5Ledger pkg={pkg} onUpdateLedger={(patch, action) => onEdit(pkg, patch, action)} /></div>}
             </div>}
           </div>;

@@ -95,7 +95,15 @@ export default function Screen2Directions({
     : undefined;
   return (
     <div className="wrap">
-      {renderNotice && <div className="notice" role="status">{renderNotice}<button className="ghost" onClick={onOpenModelConfig}>模型设置</button></div>}
+      {renderNotice && (
+        <div className="notice" role="status">
+          <span>{renderNotice}</span>
+          <div className="notice-actions">
+            <button type="button" className="ghost notice-btn" onClick={onOpenModelConfig}>模型设置</button>
+            <button type="button" className="ico" aria-label="关闭提示" onClick={() => setRenderNotice(null)}><X size={14} /></button>
+          </div>
+        </div>
+      )}
       <div className="s2-head">
         <h2>设计方向比选</h2>
         <div className="s2-head-actions no-print">
@@ -158,7 +166,6 @@ export default function Screen2Directions({
             : <span className="dock-hint">请选择一个设计方向</span>}
         </div>
         <div className="dock-btns">
-          <button className="ghost" onClick={onOpenFullVisualBoard}>视觉企划板</button>
           <button className="btn" onClick={onGenerateSheet} disabled={!pkg.ledger.directionConfirmed}
             title={!pkg.ledger.directionConfirmed ? "请先选择一个设计方向" : "进入设计单"}>生成设计单<ArrowRight /></button>
         </div>

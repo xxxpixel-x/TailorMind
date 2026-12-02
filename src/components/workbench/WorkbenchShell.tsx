@@ -136,7 +136,7 @@ export function OrderHeader({ pkg, step, compare, backLabel, onBack, onStep, age
       <nav className="flow-track flow-track-inline" aria-label="订单三步流程">
         {STEPS.map((s, idx) => {
           const isCurrent = step === s.step;
-          const isDone = (s.step === 1 && askCount === 0 && step > 1) || (s.step === 2 && pkg.ledger.directionConfirmed && !isCurrent) || (s.step < step && s.step !== 1);
+          const isDone = (s.step === 1 && askCount === 0 && step > 1) || (s.step === 2 && pkg.ledger.directionConfirmed && !isCurrent);
           return <div key={s.step} style={{ display: "contents" }}>
             <button
               type="button"

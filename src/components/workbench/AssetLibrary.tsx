@@ -35,11 +35,11 @@ export default function AssetLibrary({ orders, pkg, onSelectOrder, onOpenOrder, 
   return <>
     <header className="mhead assets-mhead"><div><span className="crumb">集团定制资产</span><h1>资产库</h1></div>
       <nav className="seg assets-seg" aria-label="资产分类">
+        {ASSET_CATEGORIES.map(c => <button className={tab === c ? "on" : ""} key={c}
+          aria-pressed={tab === c} onClick={() => setTab(c)}>{c} <span className="num">{ASSET_CATALOG.filter(a => a.category === c).length}</span></button>)}
         <button className={isGraph ? "on" : ""} aria-pressed={isGraph} onClick={() => setTab("工艺知识图谱")}>
           工艺图谱 <span className="num">{CRAFT_KG_NODES.length}</span>
         </button>
-        {ASSET_CATEGORIES.map(c => <button className={tab === c ? "on" : ""} key={c}
-          aria-pressed={tab === c} onClick={() => setTab(c)}>{c} <span className="num">{ASSET_CATALOG.filter(a => a.category === c).length}</span></button>)}
       </nav>
     </header>
     <div className={`wrap ${isGraph ? "wrap-wide" : ""}`}>

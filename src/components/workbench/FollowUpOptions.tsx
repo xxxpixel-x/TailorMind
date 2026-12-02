@@ -1,4 +1,5 @@
 import type { FollowUpQuestion } from "@/lib/types";
+import { STYLE_EXPLORE_OPTION } from "@/data/kb-style-lexicon";
 
 interface Props {
   question: FollowUpQuestion;
@@ -12,17 +13,23 @@ export default function FollowUpOptions({ question, busy, onSelect }: Props) {
   if (!question.quickAnswers?.length) return null;
   return (
     <div className="opts">
-      {question.quickAnswers.map((answer) => (
-        <button
-          key={answer}
-          type="button"
-          className="opt"
-          disabled={busy}
-          onClick={() => onSelect(answer)}
-        >
-          {answer}
-        </button>
-      ))}
+      {question.quickAnswers.map((answer) => {
+        const label =
+          question.id.startsWith("FQ-STYLE-FALLBACK") && answer === STYLE_EXPLORE_OPTION
+            ? "先看三个方向"
+            : answer;
+        return (
+          <button
+            key={answer}
+            type="button"
+            className="opt"
+            disabled={busy}
+            onClick={() => onSelect(answer)}
+          >
+            {label}
+          </button>
+        );
+      })}
     </div>
   );
 }

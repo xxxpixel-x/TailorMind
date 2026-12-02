@@ -7,6 +7,7 @@ import {
   LiangYiPlanPackage,
   RequirementItem,
 } from "@/lib/types";
+import { pendingAsks, reqStatus } from "@/lib/workbench-orders";
 
 export type GarmentZoneId = "collar" | "shoulder" | "craft" | "fabric";
 
@@ -174,6 +175,7 @@ interface Props {
   pkg: LiangYiPlanPackage;
   direction: DesignDirectionOption;
   initialZone?: GarmentZoneId | null;
+  suspended?: boolean;
   onClose: () => void;
   onInspectAsset?: (assetId: string) => void;
 }
@@ -185,6 +187,7 @@ export default function GarmentDetailInspectorModal({
   pkg,
   direction,
   initialZone = null,
+  suspended = false,
   onClose,
   onInspectAsset,
 }: Props) {
@@ -219,9 +222,9 @@ export default function GarmentDetailInspectorModal({
       return ZONE_ORDER[next];
     });
 
-  // 键盘：← → 切部位，1-4 直达，0 回全身，Esc 关闭
+  // 键盘：← → 切部位，1-4 直达，0 回全身，Esc 关闭（上层抽屉打开时暂停监听）
   useEffect(() => {
-    if (!open) return;
+    if (!open || suspended) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") return onClose();
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -237,7 +240,7 @@ export default function GarmentDetailInspectorModal({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open, suspended, onClose]);
 
   // 自动导览：每 4 秒换一个部位（适合录屏与路演）
   useEffect(() => {
@@ -265,8 +268,7 @@ export default function GarmentDetailInspectorModal({
         shortLabel: "领口",
         specTitle: "领型与颈部避让",
         specValue: collarText,
-        engineeringNote:
-          "立领高度、领口开度与内搭旗袍或衬衣的叠穿间隙，由制版师在白坯试穿时确认。",
+        engineeringNote: "领高与内搭间隙于白坯试穿确认。",
         assetId: direction.patternId,
         matchedReqs: matchReqsForZone("collar", requirements).slice(0, 3),
       },
@@ -277,8 +279,7 @@ export default function GarmentDetailInspectorModal({
         shortLabel: "肩袖",
         specTitle: "肩型、后背与袖肥余量",
         specValue: `${eightFields.structure}；${eightFields.easeAllowance}`,
-        engineeringNote:
-          "肩斜、袖笼深与手臂活动松量对应富怡 / ET 纸样放码参数，净体围度需人工量体核准。",
+        engineeringNote: "净体围度与放量以制版师实测为准。",
         assetId: direction.patternId,
         matchedReqs: matchReqsForZone("shoulder", requirements).slice(0, 3),
       },
@@ -289,8 +290,7 @@ export default function GarmentDetailInspectorModal({
         shortLabel: "工艺",
         specTitle: "装饰焦点与克制边界",
         specValue: craftText,
-        engineeringNote:
-          "遵循海派定制「全身只留一处亮点」的原则，避免满绣堆砌、抢主客风头。",
+        engineeringNote: "全身只留一处亮点，避免堆砌。",
         assetId: direction.craftId,
         matchedReqs: matchReqsForZone("craft", requirements).slice(0, 3),
       },
@@ -301,8 +301,7 @@ export default function GarmentDetailInspectorModal({
         shortLabel: "面料",
         specTitle: "织物垂感、色彩与体感",
         specValue: `${fabricText}；色彩：${eightFields.color}`,
-        engineeringNote:
-          "色差、手感与垂坠度以客户现场触摸实物色卡并签样为准。",
+        engineeringNote: "色差与手感以现场实物色卡签样为准。",
         assetId: direction.fabricId,
         matchedReqs: matchReqsForZone("fabric", requirements).slice(0, 3),
       },
@@ -311,8 +310,13 @@ export default function GarmentDetailInspectorModal({
 
   if (!open) return null;
 
+  const { asked } = pendingAsks(pkg);
   const activeMeta = activeZone ? zones.find((z) => z.id === activeZone) || null : null;
-  const isPending = (r: RequirementItem) => r.status === "待追问" || r.status === "未处理";
+  const reqDisplayStatus = (r: RequirementItem) => reqStatus(r, asked);
+  const isPending = (r: RequirementItem) => {
+    const s = reqDisplayStatus(r);
+    return s === "待追问" || s === "未处理";
+  };
 
   // 推近：把部位移到画面中央再放大，并夹紧范围避免露出图外
   let plateTransform: React.CSSProperties = { transform: "none" };
@@ -507,7 +511,7 @@ export default function GarmentDetailInspectorModal({
                         </p>
                         <span className="mt-1.5 flex gap-3.5 text-[12px] text-ink-light">
                           <span>需求 Nº {String(r.index).padStart(2, "0")}</span>
-                          {isPending(r) && <span className="text-cinnabar">{r.status}</span>}
+                          {isPending(r) && <span className="text-cinnabar">{reqDisplayStatus(r)}</span>}
                         </span>
                       </div>
                     ))
@@ -541,25 +545,16 @@ export default function GarmentDetailInspectorModal({
                   )}
                 </section>
 
-                <section className="mt-10">
-                  <h3 className="m-0 border-b border-paper-border pb-3 text-[12px] font-normal tracking-[2px] text-ink-light">
-                    人工核准要点
-                  </h3>
-                  <p className="m-0 mt-4 text-[13px] leading-[1.85] text-ink-muted">
-                    {activeMeta.engineeringNote}
-                  </p>
-                </section>
+                <p className="m-0 mt-8 border-t border-paper-border pt-4 text-[12px] leading-[1.7] text-ink-light">
+                  {activeMeta.engineeringNote}
+                </p>
               </div>
             ) : (
               <div className="animate-fade-in">
-                <div className="text-[13px] tracking-[2px] text-ink-light">四处细节</div>
-                <h2 className="m-0 mt-2.5 font-serif text-[28px] font-semibold tracking-[2px] text-ink">
+                <h2 className="m-0 font-serif text-[26px] font-semibold tracking-[2px] text-ink">
                   细节与需求对照
                 </h2>
-                <div className="mt-2 text-[13px] text-ink-light">
-                  点击画面编号查看对应做法与依据
-                </div>
-                <ul className="m-0 mt-7 list-none p-0">
+                <ul className="m-0 mt-6 list-none p-0">
                   {zones.map((z, i) => {
                     const warn = z.matchedReqs.some(isPending);
                     return (

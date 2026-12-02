@@ -24,13 +24,14 @@ interface Props {
   onInspectDetail: (dir: DesignDirectionOption, zone?: GarmentZoneId) => void;
   onOpenVisualPrompts: () => void;
   onCompare: () => void;
+  onNotify?: (text: string) => void;
 }
 
 const reviewCycle: BusinessLedger["reviewStatus"][] = ["待审核", "已复核·待打样", "意向已确认"];
 const sealText = { "待审核": "待审核", "已复核·待打样": "已复核", "意向已确认": "已确认" };
 
 export default function Screen3SpecSheet({ pkg, initialView = "spec", onUpdateEightFields, onUpdateLedger, onConfirmDirection, onBackToDirections, onArchiveOrder, onReport,
-  onInspectAsset, onInspectDetail, onOpenVisualPrompts, onCompare }: Props) {
+  onInspectAsset, onInspectDetail, onOpenVisualPrompts, onCompare, onNotify }: Props) {
   const { proposal, ledger, eightFields, requirements } = pkg;
   const { asked } = pendingAsks(pkg);
   const dir = currentDirection(pkg);
@@ -39,19 +40,14 @@ export default function Screen3SpecSheet({ pkg, initialView = "spec", onUpdateEi
   useEffect(() => { setSheetView(initialView); }, [initialView]);
   const [moreFields, setMoreFields] = useState(false);
   const [showReqs, setShowReqs] = useState(false);
-  const [notice, setNotice] = useState("");
   const links = resourceEvidence(pkg);
   const versions = planVersions(pkg);
   const techPack = useMemo(() => buildPatternRoomTechPack(pkg, dir), [pkg, dir]);
   const groups = [...new Set(proposal.handoffItems.map(item => item.owner))];
   const alerts = proposal.feasibilityAlerts;
   const setReviewStatus = (next: BusinessLedger["reviewStatus"]) => {
-    if (next === ledger.reviewStatus) return;
+    if (!ledger.directionConfirmed || next === ledger.reviewStatus) return;
     onUpdateLedger({ reviewStatus: next }, `状态更新为${next}`);
-  };
-  const cycle = () => {
-    const next = reviewCycle[(reviewCycle.indexOf(ledger.reviewStatus) + 1) % reviewCycle.length];
-    setReviewStatus(next);
   };
   const fields: { key: keyof EightFieldTranslation; label: string; assetId?: string; zone?: GarmentZoneId; note?: string }[] = [
     { key: "structure", label: "版型结构", assetId: dir?.patternId, zone: "shoulder" },
@@ -74,14 +70,22 @@ export default function Screen3SpecSheet({ pkg, initialView = "spec", onUpdateEi
         <button role="tab" aria-selected={sheetView === "spec"} className={sheetView === "spec" ? "on" : ""} onClick={() => setSheetView("spec")}>企划设计单</button>
         <button role="tab" aria-selected={sheetView === "techpack"} className={sheetView === "techpack" ? "on" : ""} onClick={() => setSheetView("techpack")}><Scissors size={13} />版房工艺单</button>
       </div>
-      <button className="btn" onClick={() => { exportProposalAndVisualPackMarkdown(pkg); onUpdateLedger({}, "导出设计单与提示词发给设计师"); setNotice("设计单与提示词已导出为 Markdown。"); }}><Send />发给设计师</button>
-      <button className="ghost" onClick={() => window.print()}><Printer />导出 PDF</button>
-      <button className="ghost" disabled={!ledger.directionConfirmed} title={!ledger.directionConfirmed ? "请先确认设计方向" : "归档并导出单笔台账 Excel（含版房工艺单）"} onClick={() => { onArchiveOrder(); setNotice("已归档并导出单笔台账 Excel（含第 6 表版房工艺单）。"); }}><BookOpen />归档台账</button>
-      <button className="ghost" disabled={ledgerStatus(pkg) !== "待上报"} title={!ledger.directionConfirmed ? "请先确认设计方向" : ledger.reportStatus === "已上报" ? "该单已完成上报审核" : "将设计单上报至本地台账"} onClick={() => { onReport(); setNotice("上报审核已记入本地台账。"); }}><ArrowUp />{ledger.reportStatus || "上报审核"}</button>
+      {sheetView === "techpack" ? (
+        <>
+          <button className="btn" onClick={() => window.print()}><Printer />打印 / 导出工艺单</button>
+          <button className="ghost" disabled={!ledger.directionConfirmed} title={!ledger.directionConfirmed ? "请先确认设计方向" : "归档并导出单笔台账 Excel（含版房工艺单）"} onClick={onArchiveOrder}><BookOpen />归档台账</button>
+        </>
+      ) : (
+        <>
+          <button className="btn" onClick={() => { exportProposalAndVisualPackMarkdown(pkg); onUpdateLedger({}, "导出设计单与提示词发给设计师"); onNotify?.("设计单与提示词已导出为 Markdown"); }}><Send />发给设计师</button>
+          <button className="ghost" onClick={() => window.print()}><Printer />导出 PDF</button>
+          <button className="ghost" disabled={!ledger.directionConfirmed} title={!ledger.directionConfirmed ? "请先确认设计方向" : "归档并导出单笔台账 Excel（含版房工艺单）"} onClick={onArchiveOrder}><BookOpen />归档台账</button>
+          <button className="ghost" disabled={ledgerStatus(pkg) !== "待上报"} title={!ledger.directionConfirmed ? "请先确认设计方向" : ledger.reportStatus === "已上报" ? "该单已完成上报审核" : "将设计单上报至本地台账"} onClick={onReport}><ArrowUp />{ledger.reportStatus || "上报审核"}</button>
+        </>
+      )}
       <span className="version-action" title={versions.length < 2 ? "产生方案改动后可对比版本" : "查看方案版本"}>
         <button className="ghost" disabled={versions.length < 2} onClick={onCompare}><History />v{versions.at(-1)!.number} · 版本对比</button></span>
     </div>
-    {notice && <p className="input-notice no-print" role="status">{notice}</p>}
     {sheetView === "techpack" ? (
       <article className="sheet print-sheet tp-sheet" aria-label="直达版房工艺单">
         <div className="sheet-top">
@@ -90,9 +94,9 @@ export default function Screen3SpecSheet({ pkg, initialView = "spec", onUpdateEi
             <h2>{techPack.garmentTitle}</h2>
             <div className="sheet-number">{techPack.techPackNo} · {techPack.cadStandard}</div>
           </div>
-          <button className="seal" key={ledger.reviewStatus} onClick={cycle} title="点击切换审核状态" aria-label={`审核状态：${ledger.reviewStatus}，点击切换`}>
+          <div className="seal" key={ledger.reviewStatus} aria-label={`审核状态：${ledger.reviewStatus}`}>
             {sealText[ledger.reviewStatus].split("").map((ch, i) => <span key={i}>{ch}</span>)}
-          </button>
+          </div>
           {dir && <button className="ref-button" title="细节放大" onClick={() => onInspectDetail(dir)}><img className="ref-img" src={dir.referenceImageUrl} alt={dir.referenceImageCaption} /></button>}
         </div>
 
@@ -197,7 +201,9 @@ export default function Screen3SpecSheet({ pkg, initialView = "spec", onUpdateEi
             </tbody>
           </table>
         </div>
-        <div className="risk"><i>i</i><span><b>工艺精做要点：</b>{techPack.craftTechPoints}</span></div>
+        {techPack.craftTechPoints && !techPack.bomItems.some(b => b.careOrProcessNote === techPack.craftTechPoints) && (
+          <div className="risk"><i>i</i><span><b>工艺精做要点：</b>{techPack.craftTechPoints}</span></div>
+        )}
 
         <h3 className="sec"><span className="num">v.</span>版房质检红线（海派工艺图谱校验）</h3>
         {techPack.qcRedlines.map((line, i) => (
@@ -206,7 +212,7 @@ export default function Screen3SpecSheet({ pkg, initialView = "spec", onUpdateEi
             <span>{line}</span>
           </div>
         ))}
-        <div className="tp-signoff">{techPack.masterSignOffNote}</div>
+        <div className="tp-signoff">净体尺寸、放量与归拔参数以制版师复核为准。</div>
         <div className="signatures print-only">{["制版师净体复核", "顾问色卡签样", "工艺主管"].map(role => <span key={role}>{role}</span>)}</div>
       </article>
     ) : (
@@ -220,6 +226,8 @@ export default function Screen3SpecSheet({ pkg, initialView = "spec", onUpdateEi
               <button
                 key={st}
                 type="button"
+                disabled={!ledger.directionConfirmed}
+                title={!ledger.directionConfirmed ? "请先确认设计方向" : `切换审核状态为「${st}」`}
                 className={`review-pill ${ledger.reviewStatus === st ? "on" : ""}`}
                 aria-pressed={ledger.reviewStatus === st}
                 onClick={() => setReviewStatus(st)}
@@ -230,14 +238,14 @@ export default function Screen3SpecSheet({ pkg, initialView = "spec", onUpdateEi
           </div>
         </div>
       </div>
-        <button className="seal" key={ledger.reviewStatus} onClick={cycle} title="点击切换审核状态" aria-label={`审核状态：${ledger.reviewStatus}，点击切换`}>
-          {sealText[ledger.reviewStatus].split("").map((ch, i) => <span key={i}>{ch}</span>)}</button>
+        <div className="seal" key={ledger.reviewStatus} aria-label={`审核状态：${ledger.reviewStatus}`}>
+          {sealText[ledger.reviewStatus].split("").map((ch, i) => <span key={i}>{ch}</span>)}</div>
         {dir && <button className="ref-button" title="细节放大" onClick={() => onInspectDetail(dir)}><img className="ref-img" src={dir.referenceImageUrl} alt={dir.referenceImageCaption} /></button>}
       </div>
       <div className="sheet-section-head"><h3 className="sec"><span className="num">i.</span>设计语言</h3>
         <div className="no-print sheet-controls">{draft ? <>
           <button type="button" className="opt" onClick={() => setDraft(null)}>取消</button>
-          <button type="button" className="opt opt-primary" onClick={() => { onUpdateEightFields(draft); setDraft(null); setNotice("设计语言已更新并重新核对。"); }}>保存修改</button>
+          <button type="button" className="opt opt-primary" onClick={() => { onUpdateEightFields(draft); setDraft(null); }}>保存修改</button>
         </> : <><button type="button" className="sheet-ctrl-btn" aria-expanded={moreFields} onClick={() => setMoreFields(!moreFields)}>{moreFields ? "收起字段" : "全部八项"}</button>
           <button type="button" className="sheet-ctrl-btn" onClick={() => setDraft({ ...eightFields })}>微调</button></>}</div>
       </div>
@@ -258,7 +266,7 @@ export default function Screen3SpecSheet({ pkg, initialView = "spec", onUpdateEi
       {[alerts.leadTimeEstimate, ...alerts.fittingCheckpoints, ...alerts.riskAndCareNotes].filter(Boolean).map((a, i) =>
         <div className="risk" key={i}><i>i</i><span>{a}</span></div>)}
       <h3 className="sec"><span className="num">iv.</span>人工核准与交接</h3>
-      <dl className="who3">{groups.map(owner => <div className="f" key={owner}><dt>{owner}</dt><dd>{proposal.handoffItems.filter(item => item.owner === owner).map(item => item.task).join("；")}</dd></div>)}</dl>
+      <dl className={groups.length === 4 ? "who3 who4" : "who3"}>{groups.map(owner => <div className="f" key={owner}><dt>{owner}</dt><dd>{proposal.handoffItems.filter(item => item.owner === owner).map(item => item.task).join("；")}</dd></div>)}</dl>
       {ledger.uniformSizeTable?.length && <><h3 className="sec">团装号型与特体</h3>{ledger.uniformSizeTable.map((r, i) => <div className="risk" key={i}>
         <span><b>{r.roleGroup} · {r.gender}</b>　{r.standardSizes}，特体 {r.specialFitCount} 人。{r.specialFitNotes}</span></div>)}</>}
       <div className="sheet-extra no-print"><button className="ghost" onClick={() => setShowReqs(!showReqs)} aria-expanded={showReqs}>{showReqs ? "收起需求对照" : "需求对照"}</button>
